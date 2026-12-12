@@ -45,7 +45,7 @@ S-Boot → **notre UEFI** (partition RECOVERY) → app **DiagSeq** (journal de d
 
 - **J0SH1X** : Exynos5Pkg, exynos5_woa_drivers, ExynosNtHalExts, bcdtools (Windows 8.1 sur Exynos 5420, SM-P900).
 - **jmorrisson** : edk2-chagalllte, l'UEFI EDK2 pour la famille Galaxy Tab S.
-- Le projet a été mené par tao, avec Claude (Anthropic), Codex et ChatGPT (OpenAI) pour l'analyse, le code et la contre-expertise.
+- Le projet a été possible grâce aux IA (GLM, Claude, GPT 6.3)
 
 ## Avertissement
 
