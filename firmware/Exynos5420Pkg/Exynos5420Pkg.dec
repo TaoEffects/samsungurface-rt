@@ -1,0 +1,59 @@
+#/** @file
+#  Package declaration for Samsung Exynos 5420 (SM-T805Y / chagalllte) ARM32 UEFI.
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#**/
+
+[Defines]
+  DEC_SPECIFICATION              = 0x0001001A
+  PACKAGE_NAME                   = Exynos5420Pkg
+  PACKAGE_GUID                   = 5420a15e-805a-4c68-9a77-63686167616c
+  PACKAGE_VERSION                = 0.1
+
+[Includes.common]
+  Include
+
+[Guids.common]
+  gExynosPkgTokenSpaceGuid       = { 0x5420c4a6, 0x7805, 0x4e59, { 0x9c, 0x48, 0x67, 0x00, 0x12, 0x20, 0x12, 0xc2 } }
+
+[PcdsFixedAtBuild.common]
+  #
+  # Samsung S5P UART2 (ttySAC2) Debug Console
+  #
+  gExynosPkgTokenSpaceGuid.PcdUartBaseAddress|0x12C20000|UINT32|0x00000001
+  gExynosPkgTokenSpaceGuid.PcdUartClockInHz|100000000|UINT32|0x00000002
+
+  #
+  # Exynos 5420 Multi-Core Timer (MCT), PMU & Wake-up GPIO (pinctrl_0)
+  #
+  gExynosPkgTokenSpaceGuid.PcdMctBaseAddress|0x101C0000|UINT32|0x00000003
+  gExynosPkgTokenSpaceGuid.PcdMctFrequencyHz|24000000|UINT32|0x00000022
+  gExynosPkgTokenSpaceGuid.PcdMctGlobalTimerIrq|55|UINT32|0x00000023
+  gExynosPkgTokenSpaceGuid.PcdPmuBaseAddress|0x10040000|UINT32|0x00000024
+  gExynosPkgTokenSpaceGuid.PcdWakeupGpioBaseAddress|0x13400000|UINT32|0x00000004
+
+  #
+  # S-Boot Initialized Framebuffer (s3cfb.bootloaderfb=0x67000000, 2560x1600x32)
+  #
+  gExynosPkgTokenSpaceGuid.PcdFbBaseAddress|0x67000000|UINT32|0x00000005
+  gExynosPkgTokenSpaceGuid.PcdFbWidth|2560|UINT32|0x00000006
+  gExynosPkgTokenSpaceGuid.PcdFbHeight|1600|UINT32|0x00000007
+  gExynosPkgTokenSpaceGuid.PcdFbStride|2560|UINT32|0x00000008
+  gExynosPkgTokenSpaceGuid.PcdFbBpp|32|UINT32|0x00000009
+
+  #
+  # DesignWare MMC Controllers (dw_mmc.0 = eMMC, dw_mmc.2 = microSD)
+  # Exynos 5420 places the data FIFO at +0x200 (DATA_240A_OFFSET), depth = 0x40
+  #
+  gExynosPkgTokenSpaceGuid.PcdDwMmc0BaseAddress|0x12200000|UINT32|0x00000010
+  gExynosPkgTokenSpaceGuid.PcdDwMmc2BaseAddress|0x12220000|UINT32|0x00000011
+  gExynosPkgTokenSpaceGuid.PcdDwMmcClockInHz|166500000|UINT32|0x00000012
+  gExynosPkgTokenSpaceGuid.PcdDwMmcFifoOffset|0x00000200|UINT32|0x00000013
+  gExynosPkgTokenSpaceGuid.PcdDwMmcFifoDepth|0x00000040|UINT32|0x00000014
+
+  #
+  # Samsung Debug / TIMA Reserved Carve-Out (sec_log, sec_tima_log, sec_avc_log)
+  #
+  gExynosPkgTokenSpaceGuid.PcdSecDebugMemBase|0x26000000|UINT32|0x00000020
+  gExynosPkgTokenSpaceGuid.PcdSecDebugMemSize|0x00500000|UINT32|0x00000021

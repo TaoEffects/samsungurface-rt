@@ -1,0 +1,47 @@
+#/** @file
+#  Exynos5420 USB peripheral driver INF: EFI_USBFN_IO_PROTOCOL on USB3.0 DRD0
+#  (Synopsys DWC3 at 0x12000000, PHY at 0x12100000, GIC INTID 104).
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#**/
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = Exynos5420UsbFnDxe
+  FILE_GUID                      = 542005b0-805a-4c68-b901-63686167616c
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = UsbFnDxeInitialize
+
+[Sources.common]
+  UsbFnDxe.h
+  UsbFnDxe.c
+  Dwc3.c
+  Board.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  ArmPkg/ArmPkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  CacheMaintenanceLib
+  DebugLib
+  DxeServicesTableLib
+  IoLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  TimerLib
+
+[Protocols]
+  gEfiUsbFunctionIoProtocolGuid
+  gHardwareInterruptProtocolGuid
+  gEfiCpuArchProtocolGuid
+
+[Depex]
+  gHardwareInterruptProtocolGuid AND gEfiCpuArchProtocolGuid

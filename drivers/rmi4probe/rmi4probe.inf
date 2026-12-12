@@ -1,0 +1,52 @@
+; Exynos5420 USB log and debug channel (DWC3 DRD0) (v1awifi, SM-P900), Windows RT 8.1.
+;
+;   dism /Image:<mount> /Add-Driver /Driver:rmi4probe.inf /ForceUnsigned
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/10/2026,1.0.0.0
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %Disk%
+
+[SourceDisksFiles]
+rmi4probe.sys = 1
+
+[Manufacturer]
+%Mfg% = Devices, NTARM
+
+[Devices.NTARM]
+%DeviceDesc% = Install, ACPI\EXYN5020
+
+[Install.NT]
+CopyFiles = Files
+
+[Files]
+rmi4probe.sys
+
+[Install.NT.Services]
+AddService = rmi4probe, 0x00000002, Service
+
+[Service]
+ServiceType   = 1               ; SERVICE_KERNEL_DRIVER
+StartType     = 3               ; SERVICE_DEMAND_START
+ErrorControl  = 1
+ServiceBinary = %12%\rmi4probe.sys
+
+[Install.NT.Wdf]
+KmdfService = rmi4probe, Wdf
+
+[Wdf]
+KmdfLibraryVersion = 1.13
+
+[Strings]
+Provider   = "Exynos5420"
+Mfg        = "Samsung"
+Disk       = "Exynos5420 drivers"
+DeviceDesc = "Sonde tactile Synaptics RMI4 (samsungurface)"

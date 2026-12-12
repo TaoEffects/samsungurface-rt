@@ -1,0 +1,34 @@
+#/** @file
+#  Samsung S5P UART2 (ttySAC2) SerialPortLib INF for Exynos 5420.
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#**/
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = Exynos5420SerialPortLib
+  FILE_GUID                      = 54205ea1-805a-4c68-b201-63686167616c
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 0.1
+  LIBRARY_CLASS                  = SerialPortLib
+
+[Packages]
+  MdePkg/MdePkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  IoLib
+  PcdLib
+
+[Sources.common]
+  SerialPortLib.c
+
+[FixedPcd]
+  gExynosPkgTokenSpaceGuid.PcdUartBaseAddress
+  gExynosPkgTokenSpaceGuid.PcdUartClockInHz
+  gExynosPkgTokenSpaceGuid.PcdFbBaseAddress
+  gExynosPkgTokenSpaceGuid.PcdFbWidth
+  gExynosPkgTokenSpaceGuid.PcdFbHeight
+  gExynosPkgTokenSpaceGuid.PcdFbStride

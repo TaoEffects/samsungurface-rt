@@ -1,0 +1,42 @@
+## @file
+#  DiagSeq — séquence diagnostique autonome numérotée (build 020-min)
+#  Auto-exécutée au boot via PcdBootManagerMenuFile. Zéro interaction,
+#  lecture seule stricte, watchdog par étape, marqueurs START/DONE.
+##
+[Defines]
+  INF_VERSION                    = 0x00010006
+  BASE_NAME                      = DiagSeq
+  FILE_GUID                      = 64696167-3032-4152-8555-444941473032
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = DiagSeqMain
+
+[Sources]
+  DiagSeq.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  UefiLib
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+  UefiApplicationEntryPoint
+  MemoryAllocationLib
+  BaseMemoryLib
+  BaseLib
+  DevicePathLib
+  IoLib
+  DebugLib
+  PrintLib
+  TimerLib
+
+[Protocols]
+  gEfiBlockIoProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+
+[Guids]
+  gEfiFileInfoGuid
+  gEfiAcpiTableGuid
+  gEfiAcpi20TableGuid

@@ -1,0 +1,35 @@
+[Defines]
+  INF_VERSION                    = 0x00010006
+  BASE_NAME                      = SdLogDxe
+  FILE_GUID                      = 5D0A690E-4213-4E59-9B10-4C0D4F528001
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = SdLogDxeInitialize
+
+[Sources]
+  SdLogDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiBootServicesTableLib
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  IoLib
+  MemoryAllocationLib
+  PrintLib
+
+[Protocols]
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiBlockIoProtocolGuid
+  gEfiPartitionInfoProtocolGuid
+
+[Guids]
+  gEfiEventReadyToBootGuid
+
+[Depex]
+  TRUE

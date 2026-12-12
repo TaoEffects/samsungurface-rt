@@ -1,0 +1,30 @@
+#/** @file
+#  Exynos 5420 Multi-Core Timer (MCT @ 0x101C0000, 24 MHz) TimerLib INF.
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#**/
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = Exynos5420MctTimerLib
+  FILE_GUID                      = 542071a0-805a-4c68-b601-63686167616c
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 0.1
+  LIBRARY_CLASS                  = TimerLib
+
+[Packages]
+  MdePkg/MdePkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  IoLib
+  PcdLib
+
+[Sources.common]
+  MctTimerLib.c
+
+[FixedPcd]
+  gExynosPkgTokenSpaceGuid.PcdMctBaseAddress
+  gExynosPkgTokenSpaceGuid.PcdMctFrequencyHz

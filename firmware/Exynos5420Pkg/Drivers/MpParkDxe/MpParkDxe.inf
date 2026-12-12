@@ -1,0 +1,46 @@
+## @file
+#  SMP Secondary Core Parking & Dynamic ACPI 6.0 MADT Publisher for Exynos 5420
+#  (Samsung Galaxy Tab S 10.5 LTE / SM-T805Y, ARM32).
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = MpParkDxe
+  FILE_GUID                      = 3c1f7e21-6a4d-4b0c-9c33-5420805ac010
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = MpParkDxeInitialize
+
+[Sources.common]
+  MpParkDxe.c
+  Park.S
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  ArmLib
+  BaseMemoryLib
+  CacheMaintenanceLib
+  DebugLib
+  IoLib
+  PcdLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gEfiAcpiTableProtocolGuid
+
+[FixedPcd]
+  gArmTokenSpaceGuid.PcdGicDistributorBase
+  gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase
+
+[Depex]
+  gEfiAcpiTableProtocolGuid

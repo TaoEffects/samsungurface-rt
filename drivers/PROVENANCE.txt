@@ -1,0 +1,3 @@
+Copie des sources de J0SH1X/exynos5_woa_drivers (domaine public, commit 6a57ecf),
+limitee aux pilotes utilises par samsungurface. Modification : common/oslog.h
+(OS_LOG_BASE 0x9E090000, taille 0x70000) pour ne pas ecraser le journal DiagTrace.

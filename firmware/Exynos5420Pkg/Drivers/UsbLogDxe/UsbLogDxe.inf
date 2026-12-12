@@ -1,0 +1,49 @@
+#/** @file
+#  USB boot log streamer + debug channel DXE driver INF
+#  (vendor device 1209:0001, interface 0 bulk IN 0x81, interface 1 EP 0x02/0x82).
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#**/
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = Exynos5420UsbLogDxe
+  FILE_GUID                      = 542005b1-805a-4c68-ba01-63686167616c
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = UsbLogDxeInitialize
+
+[Sources.common]
+  UsbLogDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  DevicePathLib
+  IoLib
+  MemoryAllocationLib
+  PrintLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiRuntimeServicesTableLib
+
+[Protocols]
+  gEfiUsbFunctionIoProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiDevicePathProtocolGuid
+  gEfiSimpleTextInProtocolGuid
+  gEfiSimpleTextInputExProtocolGuid
+
+[Guids]
+  gEfiFileInfoGuid
+  gEfiConsoleInDeviceGuid
+
+[Depex]
+  gEfiUsbFunctionIoProtocolGuid

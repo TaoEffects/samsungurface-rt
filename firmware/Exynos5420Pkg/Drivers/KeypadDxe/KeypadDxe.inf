@@ -1,0 +1,48 @@
+#/** @file
+#  Standalone GPIO Keypad Driver INF for Samsung Galaxy Tab S 10.5 LTE (SM-T805Y).
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#**/
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = KeypadDxe
+  FILE_GUID                      = 5420ab00-805a-4c68-b401-63686167616c
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = KeypadDxeInitialize
+
+[Sources.common]
+  KeypadDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  IoLib
+  MemoryAllocationLib
+  PcdLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiLib
+
+[Protocols]
+  gEfiDevicePathProtocolGuid         ## PRODUCES
+  gEfiSimpleTextInProtocolGuid       ## PRODUCES
+  gEfiSimpleTextInputExProtocolGuid  ## PRODUCES
+
+[Guids]
+  gEfiConsoleInDeviceGuid            ## PRODUCES
+  gEfiEndOfDxeEventGroupGuid         ## CONSUMES
+
+[FixedPcd]
+  gExynosPkgTokenSpaceGuid.PcdWakeupGpioBaseAddress
+
+[Depex]
+  TRUE

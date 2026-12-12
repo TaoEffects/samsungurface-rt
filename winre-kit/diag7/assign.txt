@@ -1,0 +1,7 @@
+select disk 0
+select partition 1
+assign letter=S
+select partition 2
+assign letter=W
+list volume
+exit

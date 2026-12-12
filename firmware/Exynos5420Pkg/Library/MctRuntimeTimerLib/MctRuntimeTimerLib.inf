@@ -1,0 +1,43 @@
+## @file
+#  Runtime-safe TimerLib backed by the Exynos 5420 Multi-Core Timer (MCT)
+#  64-bit global counter (0x101C0000, 24 MHz).
+#
+#  Registers the MCT MMIO page as EFI_MEMORY_RUNTIME and converts its base
+#  pointer on SetVirtualAddressMap so DXE_RUNTIME_DRIVER modules (such as
+#  RealTimeClockRuntimeDxe / VirtualRealTimeClockLib) can safely read the
+#  counter at OS runtime without faulting on physical addresses.
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = MctRuntimeTimerLib
+  FILE_GUID                      = 4e2d7b10-9c35-4a8e-b4f1-5420a1b2c3d4
+  MODULE_TYPE                    = DXE_RUNTIME_DRIVER
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = TimerLib|DXE_RUNTIME_DRIVER
+  CONSTRUCTOR                    = MctRuntimeTimerLibConstructor
+
+[Sources]
+  MctRuntimeTimerLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DxeServicesTableLib
+  IoLib
+  PcdLib
+  UefiBootServicesTableLib
+  UefiRuntimeLib
+
+[Guids]
+  gEfiEventVirtualAddressChangeGuid
+
+[FixedPcd]
+  gExynosPkgTokenSpaceGuid.PcdMctBaseAddress
+  gExynosPkgTokenSpaceGuid.PcdMctFrequencyHz

@@ -1,0 +1,50 @@
+#/** @file
+#  Synaptics RMI4 / DSX (s5700/s5710) Touchscreen DXE Driver for Samsung
+#  Galaxy Tab S 10.5 LTE (SM-T805Y / chagalllte / Exynos 5420).
+#
+#  Powers tsp_3.3v (S2MPS11 LDO24) and tsp_1.8v (S2MPS11 LDO32) via HSI2C3,
+#  reads 2D touch reports over S3C I2C0 (0x12C60000, slave 0x20, ATTN GPX1_6),
+#  and publishes EFI_ABSOLUTE_POINTER_PROTOCOL (2560x1600) plus touch-gesture
+#  EFI_SIMPLE_TEXT_INPUT[_EX]_PROTOCOL for UEFI Setup / Boot Manager navigation.
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#**/
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = TouchDxe
+  FILE_GUID                      = 54207001-805a-4c68-b701-63686167616c
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = TouchDxeInitialize
+
+[Sources.common]
+  TouchDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  IoLib
+  MemoryAllocationLib
+  TimerLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gEfiAbsolutePointerProtocolGuid     ## PRODUCES
+  gEfiDevicePathProtocolGuid          ## PRODUCES
+  gEfiSimpleTextInProtocolGuid        ## PRODUCES
+  gEfiSimpleTextInputExProtocolGuid   ## PRODUCES
+
+[Guids]
+  gEfiConsoleInDeviceGuid             ## PRODUCES
+
+[Depex]
+  TRUE

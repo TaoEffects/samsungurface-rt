@@ -1,0 +1,52 @@
+#/** @file
+#  Standalone DesignWare MMC Host Controller Driver INF for Exynos 5420
+#  (dw_mmc.0 eMMC @ 0x12200000 and dw_mmc.2 microSD @ 0x12220000).
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#**/
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = DwMmcHcDxe
+  FILE_GUID                      = 5420dc00-805a-4c68-b501-63686167616c
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = DwMmcHcDxeInitialize
+
+[Sources.common]
+  DwMmcHcDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  CacheMaintenanceLib
+  DebugLib
+  DevicePathLib
+  IoLib
+  MemoryAllocationLib
+  PcdLib
+  TimerLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gEmbeddedMmcHostProtocolGuid   ## PRODUCES
+  gEfiBlockIoProtocolGuid        ## CONSUMES
+  gEfiDevicePathProtocolGuid     ## CONSUMES
+
+[FixedPcd]
+  gExynosPkgTokenSpaceGuid.PcdDwMmc0BaseAddress
+  gExynosPkgTokenSpaceGuid.PcdDwMmc2BaseAddress
+  gExynosPkgTokenSpaceGuid.PcdDwMmcClockInHz
+  gExynosPkgTokenSpaceGuid.PcdDwMmcFifoOffset
+  gExynosPkgTokenSpaceGuid.PcdDwMmcFifoDepth
+  gExynosPkgTokenSpaceGuid.PcdWakeupGpioBaseAddress
+
+[Depex]
+  TRUE

@@ -1,0 +1,5 @@
+add diag9/winpeshl.ini /Windows/System32/winpeshl.ini
+add diag9/diag.cmd /diag/diag.cmd
+add diag9/sleep.vbs /diag/sleep.vbs
+add diag9/usblogw.exe /diag/usblogw.exe
+add diag9/assign.txt /diag/assign.txt

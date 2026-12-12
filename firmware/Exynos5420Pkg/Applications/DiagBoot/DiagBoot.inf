@@ -1,0 +1,42 @@
+## @file
+#  DiagBoot — diagnostic SD autonome, integre au Firmware Volume
+##  v4 (GPT-6.2 session 8) : aucune dependance a un systeme de fichiers externe.
+##  GPIO CD + registres dw_mmc.2 + BlockIo/LBA0 + SFS/bootarm search + memmap.
+##
+[Defines]
+  INF_VERSION                    = 0x00010006
+  BASE_NAME                      = DiagBoot
+  FILE_GUID                      = 6d1a6b00-3b00-4e27-9a55-2f77aabb0017
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 0.4
+  ENTRY_POINT                    = DiagBootMain
+
+[Sources]
+  DiagBoot.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  UefiLib
+  UefiBootServicesTableLib
+  UefiApplicationEntryPoint
+  DevicePathLib
+  MemoryAllocationLib
+  BaseMemoryLib
+  BaseLib
+  DebugLib
+  IoLib
+  PrintLib
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiBlockIoProtocolGuid
+  gEfiDiskIoProtocolGuid
+  gEfiDevicePathProtocolGuid
+  gEfiLoadedImageDevicePathProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+
+[Guids]
+  gEfiFileInfoGuid

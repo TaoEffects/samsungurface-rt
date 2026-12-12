@@ -1,0 +1,189 @@
+--- a/rmi4probe/rmi4probe.c
++++ b/rmi4probe/rmi4probe.c
+@@ -1,18 +1,8 @@
+ /** @file
+   rmi4probe : sonde du controleur tactile Synaptics RMI4 (SM-T700, I2C0 0x20,
+   ACPI\EXYN5020) pour Windows RT 8.1 (KMDF 1.13). Samsungurface, Claude,
+-  10/12/2026. Ne gere PAS encore le toucher : il valide le bus I2C
+-  (exynosi2c), l'alimentation de la puce et la ligne d'interruption GPIO
+-  (exynosgpio), et ecrit tout dans le registre du peripherique :
+-    HKLM\SYSTEM\CurrentControlSet\Enum\ACPI\EXYN5020\0\Device Parameters
+-  Valeurs : PowerSeq, Pre.. et Post.. (horloge, broches, reset), Step, LastStatus, Resources, Pdt (texte), F01Query, F01Status,
+-  IrqCount, IrqLastStatus, IrqState.
+-  RMI4 sur I2C : registre 0xFF = selection de page ; table PDT a partir de
+-  0xE9 en descendant, entrees de 6 octets (query, command, control, data,
+-  nb sources IT | version, numero de fonction).
+-  Securite : l'interruption n'est creee qu'apres une lecture I2C reussie de
+-  F01 ; au-dela de IRQ_STORM interruptions dont la lecture echoue, elle est
+-  desactivee (work item) pour ne pas figer WinRE.
++  Diagnostic sans interruption : alimentation, PDT et lecture F01.
++  Etape finale 5, aucun travail differe, aucune mesure IRQ.
+   Base : structure SPB/GPIO du mxt1664s de J0SH1X (domaine public).
+ **/
+ #include <ntddk.h>
+@@ -23,28 +13,22 @@
+ #include <ntstrsafe.h>
+ #include "oslog.h"
+ 
+-#define IRQ_STORM 2000
++// Diagnostic variant: probe once, no IRQ or deferred work.
+ 
+ typedef struct {
+   WDFIOTARGET   Spb;
++  BOOLEAN       Opened;
+   WDFKEY        Key;
+-  WDFINTERRUPT  Interrupt;
+-  WDFWORKITEM   DisableItem;
+   LARGE_INTEGER Connection;
+   UCHAR         CurPage;
+   USHORT        F01Data;      // adresse complete (page << 8 | offset)
+   BOOLEAN       HaveF01;
+-  ULONG         IrqCount;
+-  ULONG         IrqFails;
+-  BOOLEAN       IrqDisabled;
+ } DEVICE_CONTEXT, *PDEVICE_CONTEXT;
+ WDF_DECLARE_CONTEXT_TYPE_WITH_NAME (DEVICE_CONTEXT, GetCtx)
+ 
+ DRIVER_INITIALIZE               DriverEntry;
+ EVT_WDF_DRIVER_DEVICE_ADD       EvtDeviceAdd;
+ EVT_WDF_DEVICE_PREPARE_HARDWARE EvtPrepareHardware;
+-EVT_WDF_INTERRUPT_ISR           EvtIsr;
+-EVT_WDF_WORKITEM                EvtDisableWork;
+ 
+ static VOID RegU (PDEVICE_CONTEXT C, PCWSTR Name, ULONG V)
+ {
+@@ -70,9 +54,11 @@
+ 
+ static NTSTATUS SpbWrite (PDEVICE_CONTEXT C, PUCHAR Buf, ULONG Len)
+ {
+-  WDF_MEMORY_DESCRIPTOR In; ULONG_PTR Bytes;
++  WDF_MEMORY_DESCRIPTOR In; ULONG_PTR Bytes; WDF_REQUEST_SEND_OPTIONS Opt;
+   WDF_MEMORY_DESCRIPTOR_INIT_BUFFER (&In, Buf, Len);
+-  return WdfIoTargetSendWriteSynchronously (C->Spb, NULL, &In, NULL, NULL, &Bytes);
++  WDF_REQUEST_SEND_OPTIONS_INIT (&Opt, WDF_REQUEST_SEND_OPTION_TIMEOUT);
++  WDF_REQUEST_SEND_OPTIONS_SET_TIMEOUT (&Opt, WDF_REL_TIMEOUT_IN_MS (500));
++  return WdfIoTargetSendWriteSynchronously (C->Spb, NULL, &In, NULL, &Opt, &Bytes);
+ }
+ static NTSTATUS SetPage (PDEVICE_CONTEXT C, UCHAR Page)
+ {
+@@ -89,7 +75,7 @@
+ {
+   UCHAR R; NTSTATUS S;
+   SPB_TRANSFER_LIST_AND_ENTRIES (2) Seq;
+-  WDF_MEMORY_DESCRIPTOR In; ULONG_PTR Bytes;
++  WDF_MEMORY_DESCRIPTOR In; ULONG_PTR Bytes; WDF_REQUEST_SEND_OPTIONS Opt;
+   S = SetPage (C, (UCHAR)(Addr >> 8));
+   if (!NT_SUCCESS (S)) return S;
+   R = (UCHAR)Addr;
+@@ -97,7 +83,9 @@
+   Seq.List.Transfers[0] = SPB_TRANSFER_LIST_ENTRY_INIT_SIMPLE (SpbTransferDirectionToDevice, 0, &R, 1);
+   Seq.List.Transfers[1] = SPB_TRANSFER_LIST_ENTRY_INIT_SIMPLE (SpbTransferDirectionFromDevice, 0, Buf, Len);
+   WDF_MEMORY_DESCRIPTOR_INIT_BUFFER (&In, &Seq, sizeof (Seq));
+-  return WdfIoTargetSendIoctlSynchronously (C->Spb, NULL, IOCTL_SPB_EXECUTE_SEQUENCE, &In, NULL, NULL, &Bytes);
++  WDF_REQUEST_SEND_OPTIONS_INIT (&Opt, WDF_REQUEST_SEND_OPTION_TIMEOUT);
++  WDF_REQUEST_SEND_OPTIONS_SET_TIMEOUT (&Opt, WDF_REL_TIMEOUT_IN_MS (500));
++  return WdfIoTargetSendIoctlSynchronously (C->Spb, NULL, IOCTL_SPB_EXECUTE_SEQUENCE, &In, NULL, &Opt, &Bytes);
+ }
+ 
+ 
+@@ -234,36 +222,6 @@
+   return S;
+ }
+ 
+-BOOLEAN EvtIsr (WDFINTERRUPT Interrupt, ULONG MessageId)
+-{
+-  PDEVICE_CONTEXT C = GetCtx (WdfInterruptGetDevice (Interrupt));
+-  UCHAR D[2] = { 0, 0 }; NTSTATUS S;
+-  UNREFERENCED_PARAMETER (MessageId);
+-  C->IrqCount++;
+-  if (C->IrqDisabled) return TRUE;
+-  S = RmiRead (C, C->F01Data, D, 2);           // lit = acquitte, la ligne remonte
+-  if (!NT_SUCCESS (S)) {
+-    C->IrqFails++;
+-    if (C->IrqFails >= IRQ_STORM && !C->IrqDisabled) {
+-      C->IrqDisabled = TRUE;
+-      WdfWorkItemEnqueue (C->DisableItem);
+-    }
+-  }
+-  if ((C->IrqCount & 0xF) == 1 || !NT_SUCCESS (S)) {   // limite les ecritures registre
+-    RegU (C, L"IrqCount", C->IrqCount);
+-    RegU (C, L"IrqLastStatus", (ULONG)S);
+-    RegU (C, L"IrqIntStatus", D[1]);
+-  }
+-  return TRUE;
+-}
+-
+-VOID EvtDisableWork (WDFWORKITEM Item)
+-{
+-  PDEVICE_CONTEXT C = GetCtx (WdfWorkItemGetParentObject (Item));
+-  WdfInterruptDisable (C->Interrupt);
+-  RegS (C, L"IrqState", L"DESACTIVEE (tempete : lectures I2C en echec)");
+-}
+-
+ NTSTATUS EvtPrepareHardware (WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Trans)
+ {
+   PDEVICE_CONTEXT C = GetCtx (Device);
+@@ -300,6 +258,8 @@
+   }
+   if (!NT_SUCCESS (S)) return Step (C, 3, S);             // 3 = ouverture SPB echouee
+ 
++  C->Opened = TRUE;
++  C->HaveF01 = FALSE;
+   TouchPowerSequence (C);                               /* sans flash : ce que faisait TouchDxe */
+   S = Probe (C);
+   if (!NT_SUCCESS (S)) {
+@@ -308,29 +268,23 @@
+   }
+   Step (C, 5, S);                                         // 5 = PDT + F01 lus
+ 
+-  {
+-    WDF_INTERRUPT_CONFIG Ic; WDF_WORKITEM_CONFIG Wc; WDF_OBJECT_ATTRIBUTES A;
+-    WDF_WORKITEM_CONFIG_INIT (&Wc, EvtDisableWork);
+-    WDF_OBJECT_ATTRIBUTES_INIT (&A); A.ParentObject = Device;
+-    S = WdfWorkItemCreate (&Wc, &A, &C->DisableItem);
+-    if (NT_SUCCESS (S)) {
+-      WDF_INTERRUPT_CONFIG_INIT (&Ic, EvtIsr, NULL);
+-      Ic.PassiveHandling = TRUE;
+-      Ic.InterruptRaw = WdfCmResourceListGetDescriptor (Raw, 0);
+-      Ic.InterruptTranslated = NULL;
+-      for (ULONG i = 0; i < Count; i++) {
+-        if (WdfCmResourceListGetDescriptor (Trans, i)->Type == CmResourceTypeInterrupt) {
+-          Ic.InterruptRaw = WdfCmResourceListGetDescriptor (Raw, i);
+-          Ic.InterruptTranslated = WdfCmResourceListGetDescriptor (Trans, i);
+-        }
+-      }
+-      S = (Ic.InterruptTranslated != NULL) ? WdfInterruptCreate (Device, &Ic, WDF_NO_OBJECT_ATTRIBUTES, &C->Interrupt)
+-                                           : STATUS_NOT_FOUND;
+-    }
+-    RegS (C, L"IrqState", NT_SUCCESS (S) ? L"creee" : L"creation echouee");
+-    if (!NT_SUCCESS (S)) Step (C, 6, S);                  // 6 = interruption non creee
+-    else Step (C, 7, S);                                  // 7 = tout est en place
+-  }
++  RegS (C, L"IrqState", L"diagnostic sans IRQ");
++  return STATUS_SUCCESS;
++}
++
++static EVT_WDF_DEVICE_RELEASE_HARDWARE ReleaseTouch;
++static NTSTATUS ReleaseTouch (WDFDEVICE Device, WDFCMRESLIST Trans)
++{
++  PDEVICE_CONTEXT C = GetCtx (Device);
++  UNREFERENCED_PARAMETER (Trans);
++  // Interrupts disconnected by KMDF. Also handles partial Prepare failures.
++  if (C->Spb) {
++    if (C->Opened) WdfIoTargetClose (C->Spb);
++    WdfObjectDelete (C->Spb);
++    C->Spb = NULL;
++    C->Opened = FALSE;
++  }
++  if (C->Key) { WdfRegistryClose (C->Key); C->Key = NULL; }
+   return STATUS_SUCCESS;
+ }
+ 
+@@ -340,6 +294,7 @@
+   UNREFERENCED_PARAMETER (Driver);
+   WDF_PNPPOWER_EVENT_CALLBACKS_INIT (&Pnp);
+   Pnp.EvtDevicePrepareHardware = EvtPrepareHardware;
++  Pnp.EvtDeviceReleaseHardware = ReleaseTouch;
+   WdfDeviceInitSetPnpPowerEventCallbacks (Init, &Pnp);
+   WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE (&A, DEVICE_CONTEXT);
+   return WdfDeviceCreate (&Init, &A, &Dev);

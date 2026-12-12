@@ -1,0 +1,9 @@
+LIBRARY advapi32.dll
+EXPORTS
+OpenProcessToken
+LookupPrivilegeValueW
+AdjustTokenPrivileges
+RegLoadKeyW
+RegUnLoadKeyW
+RegOpenKeyExW
+RegCloseKey

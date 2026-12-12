@@ -1,0 +1,50 @@
+name: Build ARM32 UEFI (SM-T805Y)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout edk2-chagalllte
+        uses: actions/checkout@v4
+
+      - name: Install ARM32 EDK2 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential uuid-dev iasl git nasm python3 \
+            gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi
+
+      - name: Build and package Exynos5420Pkg (DEBUG)
+        run: ./scripts/build_chagalllte.sh DEBUG
+
+      - name: Run firmware sanity audit
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+          dsc = open("Exynos5420Pkg/chagalllte.dsc").read()
+          fdf = open("Exynos5420Pkg/chagalllte.fdf").read()
+          dsc_infs = set(re.findall(r"(?m)^\s{2}([\w/.-]+\.inf)\b", dsc.split("[Components.common]")[1]))
+          fdf_infs = set(re.findall(r"(?m)^\s*INF\s+(?:RuleOverride\s*=\s*\S+\s+)?([\w/.-]+\.inf)\b", fdf))
+          assert dsc_infs == fdf_infs, f"DSC/FDF mismatch: {dsc_infs ^ fdf_infs}"
+          assert "AARCH64" not in dsc and "AARCH64" not in fdf, "AARCH64 reference found!"
+          img = "output/chagalllte-uefi-boot.img"
+          sz = os.path.getsize(img)
+          assert 0 < sz <= 8388608, f"Invalid boot.img size: {sz}"
+          assert open(img, "rb").read()[-16:] == b"SEANDROIDENFORCE", "Missing SEANDROIDENFORCE!"
+          print(f"AUDIT PASSED: DSC==FDF ({len(dsc_infs)} modules), AARCH64=0, boot.img={sz} bytes")
+          PY
+
+      - name: Upload flashable boot.img artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chagalllte-uefi-boot-img
+          path: |
+            output/chagalllte-uefi-boot.img
+            output/CHAGALLLTE_UEFI.fd

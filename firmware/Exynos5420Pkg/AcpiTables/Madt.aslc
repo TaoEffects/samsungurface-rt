@@ -1,0 +1,63 @@
+/** @file
+  Multiple APIC Description Table (MADT / APIC) v6.0 for Exynos 5420 GIC-400
+  (Samsung Galaxy Tab S 10.5 LTE / SM-T805Y, ARM32).
+
+  Lists only the active boot core (CPU0, MPIDR 0x000, GIC ID 0) with HYP/VGIC
+  fields zeroed (NS-PL1 SVC), LocalApicAddress = GICC base (0x10482000), and
+  GICD GicVersion = EFI_ACPI_6_0_GIC_V2 (2).
+
+  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+
+#include <Library/PcdLib.h>
+#include "AcpiTables.h"
+
+#pragma pack (1)
+typedef struct {
+  EFI_ACPI_6_0_MULTIPLE_APIC_DESCRIPTION_TABLE_HEADER  Header;
+  EFI_ACPI_6_0_GIC_STRUCTURE                           GicInterfaces[1];
+  EFI_ACPI_6_0_GIC_DISTRIBUTOR_STRUCTURE               GicDistributor;
+} EXYNOS5420_MULTIPLE_APIC_DESCRIPTION_TABLE;
+#pragma pack ()
+
+EXYNOS5420_MULTIPLE_APIC_DESCRIPTION_TABLE Madt = {
+  {
+    EXYNOS5420_ACPI_HEADER (
+      EFI_ACPI_6_0_MULTIPLE_APIC_DESCRIPTION_TABLE_SIGNATURE,
+      EXYNOS5420_MULTIPLE_APIC_DESCRIPTION_TABLE,
+      EFI_ACPI_6_0_MULTIPLE_APIC_DESCRIPTION_TABLE_REVISION
+      ),
+    FixedPcdGet32 (PcdGicInterruptInterfaceBase),     // LocalApicAddress (GICC 0x10482000)
+    0                                                 // Flags (0 = no dual-8259 legacy PIC)
+  },
+  {
+    {
+      EFI_ACPI_6_0_GIC,                               // Type
+      sizeof (EFI_ACPI_6_0_GIC_STRUCTURE),            // Length (80 bytes)
+      EFI_ACPI_RESERVED_WORD,                         // Reserved
+      0,                                              // CPUInterfaceNumber (GIC ID 0)
+      0,                                              // AcpiProcessorUid (CPU0)
+      EFI_ACPI_6_0_GIC_ENABLED,                       // Flags: Enabled
+      1,                                              // ParkingProtocolVersion = 1 (required without PSCI)
+      0,                                              // PerformanceInterruptGsiv (none)
+      EXYNOS5420_PARK_MAILBOX_BASE,                   // ParkedAddress (0x9E080000, 4 KiB page)
+      FixedPcdGet32 (PcdGicInterruptInterfaceBase),   // PhysicalBaseAddress (GICC 0x10482000)
+      0,                                              // GICV (0 in NS-PL1 SVC)
+      0,                                              // GICH (0 in NS-PL1 SVC)
+      0,                                              // VGICMaintenanceInterrupt (0)
+      0,                                              // GICRBaseAddress (0 on GICv2)
+      0x000,                                          // MPIDR (Aff1=0, Aff0=0)
+      0,                                              // ProcessorPowerEfficiencyClass (0)
+      { EFI_ACPI_RESERVED_BYTE, EFI_ACPI_RESERVED_BYTE, EFI_ACPI_RESERVED_BYTE }
+    }
+  },
+  EFI_ACPI_6_0_GIC_DISTRIBUTOR_INIT (
+    0,                                                // GIC Distributor ID
+    FixedPcdGet32 (PcdGicDistributorBase),            // GICD Base (0x10481000)
+    0,                                                // System Vector Base
+    EFI_ACPI_6_0_GIC_V2                               // GIC Version = 2 (GIC-400)
+    )
+};
+
+VOID * CONST ReferenceAcpiTable = &Madt;

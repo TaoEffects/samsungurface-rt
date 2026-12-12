@@ -1,0 +1,24 @@
+[Defines]
+  INF_VERSION                    = 0x00010006
+  BASE_NAME                      = KlimtRescue
+  FILE_GUID                      = 7A5C0D5E-1234-4E59-9B10-4B0C0F527000
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = UefiMain
+
+[Sources]
+  KlimtRescue.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiLib
+  UefiRuntimeServicesTableLib
+  IoLib
+  TimerLib
+  BaseLib
+
+[Depex]
+  gEfiSimpleTextOutProtocolGuid

@@ -1,0 +1,5 @@
+select disk 0
+select partition 2
+assign letter=W
+list volume
+exit

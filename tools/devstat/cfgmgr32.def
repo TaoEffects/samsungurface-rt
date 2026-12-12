@@ -1,0 +1,4 @@
+LIBRARY cfgmgr32.dll
+EXPORTS
+CM_Locate_DevNodeW
+CM_Get_DevNode_Status

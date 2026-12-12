@@ -1,0 +1,50 @@
+#/** @file
+#  ArmPlatformLib INF for Samsung Galaxy Tab S 10.5 LTE (SM-T805Y / chagalllte).
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#**/
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = chagalllteLib
+  FILE_GUID                      = 542011b0-805a-4c68-b101-63686167616c
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 0.1
+  LIBRARY_CLASS                  = ArmPlatformLib
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  ArmPkg/ArmPkg.dec
+  ArmPlatformPkg/ArmPlatformPkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  ArmLib
+  DebugLib
+  HobLib
+  IoLib
+  MemoryAllocationLib
+  PcdLib
+
+[Sources.common]
+  chagalllteLib.c
+  chagalllteMem.c
+
+[Sources.ARM]
+  ArmPlatformHelper.S
+
+[FixedPcd]
+  gArmTokenSpaceGuid.PcdArmPrimaryCore
+  gArmTokenSpaceGuid.PcdArmPrimaryCoreMask
+  gArmTokenSpaceGuid.PcdSystemMemoryBase
+  gArmTokenSpaceGuid.PcdSystemMemorySize
+  gExynosPkgTokenSpaceGuid.PcdMctBaseAddress
+  gExynosPkgTokenSpaceGuid.PcdSecDebugMemBase
+  gExynosPkgTokenSpaceGuid.PcdSecDebugMemSize
+  gExynosPkgTokenSpaceGuid.PcdFbBaseAddress
+
+[Ppis]
+  gArmMpCoreInfoPpiGuid

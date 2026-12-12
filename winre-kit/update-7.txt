@@ -1,0 +1,12 @@
+add diag7/winpeshl.ini /Windows/System32/winpeshl.ini
+add diag7/diag.cmd /diag/diag.cmd
+add diag7/sleep.vbs /diag/sleep.vbs
+add diag7/usblogw.exe /diag/usblogw.exe
+add diag7/assign.txt /diag/assign.txt
+add drivers/exynosdwc3/exynosdwc3.sys /drivers/exynosdwc3/exynosdwc3.sys
+add drivers/exynosdwc3/exynosdwc3.inf /drivers/exynosdwc3/exynosdwc3.inf
+add drivers/exynosdwc3/exynosdwc3.cat /drivers/exynosdwc3/exynosdwc3.cat
+add drivers/exynossd/exynossd.sys /drivers/exynossd/exynossd.sys
+add drivers/exynossd/exynossd.inf /drivers/exynossd/exynossd.inf
+add drivers/exynossd/exynossd.cat /drivers/exynossd/exynossd.cat
+add work-virt5/SOFTWARE /Windows/System32/config/SOFTWARE

@@ -1,0 +1,36 @@
+## @file
+#  ACPI 5.1 Table Storage Module for Samsung Galaxy Tab S 10.5 LTE
+#  (SM-T805Y / chagalllte / Exynos 5420, ARM32).
+#
+#  FILE_GUID matches MdeModulePkg PcdAcpiTableStorageFile so AcpiPlatformDxe
+#  automatically discovers and installs FACP, MADT, GTDT, and DSDT.
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010019
+  BASE_NAME                      = Exynos5420AcpiTables
+  FILE_GUID                      = 7E374E25-8E01-4FEE-87F2-390C23C606CD
+  MODULE_TYPE                    = USER_DEFINED
+  VERSION_STRING                 = 1.0
+
+[Sources]
+  Facp.aslc
+  Csrt.aslc
+  Dsdt.asl
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+
+[FixedPcd]
+  gArmTokenSpaceGuid.PcdGicDistributorBase
+  gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase
+  gExynosPkgTokenSpaceGuid.PcdMctBaseAddress
+  gExynosPkgTokenSpaceGuid.PcdMctFrequencyHz
+  gExynosPkgTokenSpaceGuid.PcdMctGlobalTimerIrq

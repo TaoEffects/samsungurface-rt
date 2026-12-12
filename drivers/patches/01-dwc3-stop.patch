@@ -1,0 +1,169 @@
+--- a/exynosdwc3/exynosdwc3.c
++++ b/exynosdwc3/exynosdwc3.c
+@@ -302,6 +302,9 @@
+   WDFTIMER      Timer;
+   WDFWORKITEM   ResetWork;
+   BOOLEAN       Running;
++  BOOLEAN       PollActive;
++  BOOLEAN       DmaOwned;
++  KEVENT        PollIdle;
+   USHORT        Release;
+ 
+   //
+@@ -1154,6 +1157,7 @@
+   RtlZeroMemory (D->EventBuffer, EVENT_BUFFER_SIZE);
+   D->EventIndex = 0;
+   Wr (D, GEVNTADRHI, 0);
++  D->DmaOwned = TRUE;
+   Wr (D, GEVNTADRLO, PoolPhys (D, D->EventBuffer));
+   Wr (D, GEVNTSIZ, GEVNTSIZ_INTMASK | EVENT_BUFFER_SIZE);
+   Wr (D, GEVNTCOUNT, Rd (D, GEVNTCOUNT));
+@@ -1184,17 +1188,23 @@
+ {
+   ULONG  Try;
+ 
++  Wr (D, DEVTEN, 0);
++  Wr (D, GEVNTSIZ, GEVNTSIZ_INTMASK | EVENT_BUFFER_SIZE);
+   And (D, DCTL, ~DCTL_RUNSTOP);
+-  for (Try = 0; Try < 10; Try++) {
++  for (Try = 0; Try < 100; Try++) {
+     Wr (D, GEVNTCOUNT, Rd (D, GEVNTCOUNT) & 0xFFFC);
+     if (PollSet (D, DSTS, DSTS_DEVCTRLHLT, 100)) {
+       break;
+     }
+   }
+-  Wr (D, DEVTEN, 0);
++  if (Try == 100) {
++    OsLog ("exynosdwc3: HALT timeout, quarantine DMA pool");
++    return; // Do not redirect a live DMA engine to physical zero.
++  }
+   Wr (D, GEVNTSIZ, GEVNTSIZ_INTMASK);
+   Wr (D, GEVNTCOUNT, Rd (D, GEVNTCOUNT) & 0xFFFC);
+   Wr (D, GEVNTADRLO, 0);
++  D->DmaOwned = FALSE;
+ }
+ 
+ //
+@@ -1425,13 +1435,22 @@
+   USB_EVENT  Ev;
+   BOOLEAN    Have;
+ 
++  // Serialize timer and interrupt DPC, including the unlocked callbacks.
++  WdfSpinLockAcquire (D->Lock);
++  if (!D->Running || D->PollActive) {
++    WdfSpinLockRelease (D->Lock);
++    return;
++  }
++  D->PollActive = TRUE;
++  KeClearEvent (&D->PollIdle);
++  WdfSpinLockRelease (D->Lock);
+   for ( ; ; ) {
+     WdfSpinLockAcquire (D->Lock);
+     if (D->Running) {
+       ServiceEvents (D);
+       Wr (D, GEVNTSIZ, EVENT_BUFFER_SIZE);        // unmask (the ISR masked it)
+     }
+-    Have = (D->QueueTail != D->QueueHead);
++    Have = D->Running && (D->QueueTail != D->QueueHead);
+     if (Have) {
+       Ev           = D->Queue[D->QueueTail];
+       D->QueueTail = (D->QueueTail + 1) % EVENT_QUEUE;
+@@ -1474,6 +1493,10 @@
+ 
+   DbgPostRx (D);
+   LogKick (D);
++  WdfSpinLockAcquire (D->Lock);
++  D->PollActive = FALSE;
++  KeSetEvent (&D->PollIdle, IO_NO_INCREMENT, FALSE);
++  WdfSpinLockRelease (D->Lock);
+ }
+ 
+ VOID
+@@ -1516,6 +1539,8 @@
+   // controller yet.
+   //
+   D = GetDeviceContext (Device);
++  if (D->DmaOwned) return STATUS_DEVICE_NOT_READY;
++  D->TxBusy = D->DbgTxBusy = D->DbgRxPosted = D->PendingReset = FALSE;
+   D->QueueHead = D->QueueTail = 0;
+   if (mPhy == NULL) BoardPreCore (Device, D);   /* samsungurface */
+   Status = CoreInit (D);
+@@ -1525,8 +1550,8 @@
+     if (!PollClear (D, DSTS, DSTS_DEVCTRLHLT, 1000)) {
+       OsLog ("exynosdwc3: controller did not start");
+     }
+-  }
+-  WdfTimerStart (D->Timer, WDF_REL_TIMEOUT_IN_MS (POLL_MS));
++    WdfTimerStart (D->Timer, WDF_REL_TIMEOUT_IN_MS (POLL_MS));
++  }
+   return Status;
+ }
+ 
+@@ -1538,13 +1563,15 @@
+   UNREFERENCED_PARAMETER (TargetState);
+ 
+   D = GetDeviceContext (Device);
++  // KMDF has disconnected the interrupt. Close admission before draining.
++  WdfSpinLockAcquire (D->Lock);
++  D->Running = FALSE;
++  WdfSpinLockRelease (D->Lock);
+   WdfTimerStop (D->Timer, TRUE);
+-  WdfSpinLockAcquire (D->Lock);
+-  if (D->Running) {
+-    D->Running = FALSE;
+-    CoreStop (D);
+-  }
+-  WdfSpinLockRelease (D->Lock);
++  KeWaitForSingleObject (&D->PollIdle, Executive, KernelMode, FALSE, NULL);
++  WdfWorkItemFlush (D->ResetWork);
++  if (D->DmaOwned) CoreStop (D);  // PASSIVE, no spin lock
++  OsLog ("exynosdwc3: D0 exit, DMA owned %u", (ULONG)D->DmaOwned);
+   return STATUS_SUCCESS;
+ }
+ 
+@@ -1631,7 +1658,11 @@
+   UNREFERENCED_PARAMETER (ResourcesTranslated);
+ 
+   D = GetDeviceContext (Device);
+-  if (D->Pool != NULL) {
++  if (D->Running) EvtD0Exit (Device, WdfPowerDeviceD3Final);
++  if (mBKey) { WdfRegistryClose (mBKey); mBKey = NULL; }
++  if (mPhy) { MmUnmapIoSpace ((PVOID)mPhy, 0x1000); mPhy = NULL; }
++  if (mGpb) { MmUnmapIoSpace ((PVOID)mGpb, 0x1000); mGpb = NULL; }
++  if (D->Pool != NULL && !D->DmaOwned) {
+     MmFreeContiguousMemorySpecifyCache (D->Pool, POOL_SIZE, MmNonCached);
+     D->Pool = NULL;
+   }
+@@ -1715,6 +1746,7 @@
+     return Status;
+   }
+ 
++  KeInitializeEvent (&D->PollIdle, NotificationEvent, TRUE);
+   WDF_INTERRUPT_CONFIG_INIT (&InterruptConfig, EvtIsr, EvtDpc);
+   Status = WdfInterruptCreate (Device, &InterruptConfig, WDF_NO_OBJECT_ATTRIBUTES, &D->Interrupt);
+   if (!NT_SUCCESS (Status)) {
+@@ -1735,6 +1767,17 @@
+   return WdfWorkItemCreate (&WorkConfig, &Attributes, &D->ResetWork);
+ }
+ 
++static EVT_WDF_DRIVER_UNLOAD UsbUnload;
++static VOID
++UsbUnload (WDFDRIVER Driver)
++{
++  UNREFERENCED_PARAMETER (Driver);
++  if (mOsLog) {
++    MmUnmapIoSpace ((PVOID)mOsLog, OS_LOG_SIZE);
++    mOsLog = NULL;
++  }
++}
++
+ NTSTATUS
+ DriverEntry (PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
+ {
+@@ -1743,5 +1786,6 @@
+   OsLogInit ();
+   OsLog ("exynosdwc3: DriverEntry");
+   WDF_DRIVER_CONFIG_INIT (&Config, EvtDeviceAdd);
++  Config.EvtDriverUnload = UsbUnload;
+   return WdfDriverCreate (DriverObject, RegistryPath, WDF_NO_OBJECT_ATTRIBUTES, &Config, WDF_NO_HANDLE);
+ }

@@ -1,0 +1,14 @@
+LIBRARY kernel32.dll
+EXPORTS
+GetStdHandle
+WriteFile
+CreateFileW
+CloseHandle
+GetLastError
+ExitProcess
+DeviceIoControl
+QueryDosDeviceW
+GetDriveTypeW
+GetFileAttributesW
+GetFirmwareEnvironmentVariableW
+GetCurrentProcess

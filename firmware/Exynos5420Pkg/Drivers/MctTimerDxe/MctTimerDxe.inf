@@ -1,0 +1,45 @@
+#/** @file
+#  Exynos 5420 MCT Global Comparator 0 Timer Architectural Protocol Driver INF.
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#**/
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = MctTimerDxe
+  FILE_GUID                      = 542071d0-805a-4c68-b701-63686167616c
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = MctTimerDxeInitialize
+
+[Sources.common]
+  MctTimerDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  IoLib
+  PcdLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Guids]
+  gEfiEventExitBootServicesGuid
+
+[Protocols]
+  gEfiTimerArchProtocolGuid      ## PRODUCES
+  gHardwareInterruptProtocolGuid ## CONSUMES
+
+[FixedPcd]
+  gExynosPkgTokenSpaceGuid.PcdMctBaseAddress
+  gExynosPkgTokenSpaceGuid.PcdMctFrequencyHz
+  gExynosPkgTokenSpaceGuid.PcdMctGlobalTimerIrq
+
+[Depex]
+  gHardwareInterruptProtocolGuid

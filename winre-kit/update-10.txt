@@ -1,0 +1,7 @@
+add diag10/winpeshl.ini /Windows/System32/winpeshl.ini
+add diag10/diag.cmd /diag/diag.cmd
+add diag10/sleep.vbs /diag/sleep.vbs
+add diag10/usblogw.exe /diag/usblogw.exe
+add diag10/assign.txt /diag/assign.txt
+add diag10/bcdprobe.exe /diag/bcdprobe.exe
+add diag10/detail.txt /diag/detail.txt

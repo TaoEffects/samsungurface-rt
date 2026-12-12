@@ -1,0 +1,50 @@
+#/** @file
+#  Standalone GOP Driver INF for Exynos 5420 S-Boot Framebuffer (2560x1600).
+#
+#  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#**/
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = SimpleFbDxe
+  FILE_GUID                      = 5420fb00-805a-4c68-b301-63686167616c
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = SimpleFbDxeInitialize
+
+[Sources.common]
+  SimpleFbDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  CacheMaintenanceLib
+  DebugLib
+  DevicePathLib
+  DxeServicesTableLib
+  IoLib
+  MemoryAllocationLib
+  PcdLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiLib
+
+[Protocols]
+  gEfiDevicePathProtocolGuid     ## PRODUCES
+  gEfiGraphicsOutputProtocolGuid ## PRODUCES
+
+[FixedPcd]
+  gExynosPkgTokenSpaceGuid.PcdFbBaseAddress
+  gExynosPkgTokenSpaceGuid.PcdFbWidth
+  gExynosPkgTokenSpaceGuid.PcdFbHeight
+  gExynosPkgTokenSpaceGuid.PcdFbStride
+  gExynosPkgTokenSpaceGuid.PcdFbBpp
+
+[Depex]
+  TRUE

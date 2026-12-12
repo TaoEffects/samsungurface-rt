@@ -1,0 +1,34 @@
+/** @file
+  Generic Timer Description Table (GTDT) v5.1 for Exynos 5420
+  (Samsung Galaxy Tab S 10.5 LTE / SM-T805Y, ARM32).
+
+  Copyright (c) 2026, Exynos5420Pkg Contributors. All rights reserved.
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+
+#include "AcpiTables.h"
+
+#define EXYNOS5420_GTDT_TIMER_FLAGS  EFI_ACPI_5_1_GTDT_TIMER_FLAG_TIMER_INTERRUPT_POLARITY
+
+EFI_ACPI_5_1_GENERIC_TIMER_DESCRIPTION_TABLE Gtdt = {
+  EXYNOS5420_ACPI_HEADER (
+    EFI_ACPI_5_1_GENERIC_TIMER_DESCRIPTION_TABLE_SIGNATURE,
+    EFI_ACPI_5_1_GENERIC_TIMER_DESCRIPTION_TABLE,
+    EFI_ACPI_5_1_GENERIC_TIMER_DESCRIPTION_TABLE_REVISION
+    ),
+  0xFFFFFFFFFFFFFFFFULL,              // CntControlBasePhysicalAddress (none)
+  EFI_ACPI_RESERVED_DWORD,            // Reserved
+  EXYNOS5420_TIMER_SEC_PL1_GSIV,      // Secure PL1 Timer GSIV (29)
+  EXYNOS5420_GTDT_TIMER_FLAGS,        // Level-triggered, Active-low
+  EXYNOS5420_TIMER_NONSEC_PL1_GSIV,   // Non-Secure PL1 Timer GSIV (30)
+  EXYNOS5420_GTDT_TIMER_FLAGS,        // Level-triggered, Active-low
+  EXYNOS5420_TIMER_VIRT_GSIV,         // Virtual Timer GSIV (27)
+  EXYNOS5420_GTDT_TIMER_FLAGS,        // Level-triggered, Active-low
+  EXYNOS5420_TIMER_NONSEC_PL2_GSIV,   // Non-Secure PL2 Timer GSIV (26)
+  EXYNOS5420_GTDT_TIMER_FLAGS,        // Level-triggered, Active-low
+  0xFFFFFFFFFFFFFFFFULL,              // CntReadBasePhysicalAddress (none)
+  0,                                  // PlatformTimerCount
+  0                                   // PlatformTimerOffset
+};
+
+VOID * CONST ReferenceAcpiTable = &Gtdt;
