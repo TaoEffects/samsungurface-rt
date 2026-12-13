@@ -1,0 +1,60 @@
+--- a/rmi4hid/rmi4hid.c	2026-12-12 20:08:47
++++ b/rmi4hid/rmi4hid.c	2026-12-12 20:08:50
+@@ -110,7 +110,7 @@
+   UCHAR         F01Data, F01Ctrl, F01Query, F12Data, F12Query, F12Mask, F12Off;
+   BOOLEAN       Ready;
+   FINGER_STATE  Fingers[MAX_CONTACTS];
+-  ULONG         Irqs, Delivered, Dropped, Ioctls;
++  ULONG         Irqs, Delivered, Dropped, Ioctls, Useless, Throttled;
+ } DEVICE_CONTEXT, *PDEVICE_CONTEXT;
+ WDF_DECLARE_CONTEXT_TYPE_WITH_NAME (DEVICE_CONTEXT, GetCtx)
+ 
+@@ -321,16 +321,27 @@
+ BOOLEAN EvtIsr (WDFINTERRUPT Interrupt, ULONG MessageId)
+ {
+   PDEVICE_CONTEXT C = GetCtx (WdfInterruptGetDevice (Interrupt));
+-  UCHAR St[2], Buf[MAX_CONTACTS * F12_RECORD];
++  UCHAR St[2] = { 0xEE, 0xEE }, Buf[MAX_CONTACTS * F12_RECORD];
+   UNREFERENCED_PARAMETER (MessageId);
++  NTSTATUS S;
+   C->Irqs++;
+-  if (!C->Ready || !NT_SUCCESS (RmiRead (C, C->F01Data, St, 2))) return TRUE;
+-  if (St[0] & 0x80) {
+-    if (!NT_SUCCESS (RmiWrite1 (C, C->F01Ctrl, 0x80))) return TRUE;
+-    if (!NT_SUCCESS (RmiWrite1 (C, (USHORT)(C->F01Ctrl + 1), C->F12Mask))) return TRUE;
++  /* v05 : garde anti-tempete. Une ligne de niveau qui reste basse sans donnees
++     tactiles ne doit jamais monopoliser l'unique coeur : au-dela de 20 IRQ
++     inutiles d'affilee, on dort 20 ms par IRQ (50 Hz max), et on le journalise. */
++  if (!C->Ready) { S = STATUS_DEVICE_NOT_READY; St[0] = St[1] = 0xEE; goto Useless; }
++  S = RmiRead (C, C->F01Data, St, 2);
++  if (C->Irqs <= 5 || (C->Irqs % 500) == 0)
++    OsLog ("rmi4hid: IRQ %lu st 0x%08lx f01 %02x %02x inutiles %lu freins %lu rapports %lu",
++           C->Irqs, S, NT_SUCCESS (S) ? St[0] : 0xEE, NT_SUCCESS (S) ? St[1] : 0xEE, C->Useless, C->Throttled, C->Delivered);
++  if (!NT_SUCCESS (S)) goto Useless;
++  if (St[0] & 0x80) {
++    OsLog ("rmi4hid: reset/config perdue (f01 %02x), reconfiguration", St[0]);
++    if (!NT_SUCCESS (RmiWrite1 (C, C->F01Ctrl, 0x80))) goto Useless;
++    if (!NT_SUCCESS (RmiWrite1 (C, (USHORT)(C->F01Ctrl + 1), C->F12Mask))) goto Useless;
+   }
+-  if ((St[1] & C->F12Mask) == 0) return TRUE;
+-  if (!NT_SUCCESS (RmiRead (C, (USHORT)(C->F12Data + C->F12Off), Buf, sizeof (Buf)))) return TRUE;
++  if ((St[1] & C->F12Mask) == 0) goto Useless;
++  if (!NT_SUCCESS (RmiRead (C, (USHORT)(C->F12Data + C->F12Off), Buf, sizeof (Buf)))) goto Useless;
++  C->Useless = 0;
+   for (ULONG i = 0; i < MAX_CONTACTS; i++) {
+     PUCHAR R = &Buf[i * F12_RECORD];
+     USHORT X = (USHORT)(R[1] | (R[2] << 8)), Y = (USHORT)(R[3] | (R[4] << 8));
+@@ -343,6 +354,13 @@
+   }
+   SendReport (C);
+   return TRUE;
++Useless:
++  if (++C->Useless > 20) {
++    if ((C->Throttled++ % 250) == 0)
++      OsLog ("rmi4hid: tempete IRQ (%lu inutiles, st 0x%08lx f01 %02x %02x), frein 20 ms", C->Useless, S, St[0], St[1]);
++    Delay (20000);
++  }
++  return TRUE;
+ }
+ 
+ static NTSTATUS CopyToOutput (WDFREQUEST Request, PVOID Data, size_t Length)

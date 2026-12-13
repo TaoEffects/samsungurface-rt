@@ -29,6 +29,7 @@
 #include <Library/DebugLib.h>
 #include <Protocol/GraphicsOutput.h>
 #include "../../Include/DiagJournal.h"
+#include "../../Include/ReleaseTrace.h"
 
 /* declarations avancees (DjkRtReset utilisee par le heartbeat) */
 STATIC VOID EFIAPI DjkRtReset (
@@ -658,7 +659,7 @@ DjkRtReset (
   )
 {
   mRstCalls++;
-  DjLogCrit (DJ_T_RESET, (UINT32)ResetType, ((UINT64)(UINT32)ResetStatus << 32) | 0x10000u);
+  DjWriteCrit (DJ_T_RESET, (UINT32)ResetType, ((UINT64)(UINT32)ResetStatus << 32) | 0x10000u);
   mRtReset (ResetType, ResetStatus, DataSize, ResetData);
 }
 
@@ -701,11 +702,11 @@ STATIC EFI_HANDLE    mSnapHandle = NULL;
 
 /* ---------------- entree ---------------- */
 
+STATIC
 EFI_STATUS
 EFIAPI
-DiagTraceDxeEntry (
-  IN EFI_HANDLE        ImageHandle,
-  IN EFI_SYSTEM_TABLE *SystemTable
+StartTrace (
+  IN BOOLEAN Diagnostic
   )
 {
   volatile DJ_HEADER  *H = (volatile DJ_HEADER *)(UINTN)DJ_BASE;
@@ -716,7 +717,7 @@ DiagTraceDxeEntry (
      La copie ne modifie pas la source. */
   mSnapRaw = NULL;
   ZeroMem (&mSnap, sizeof (mSnap));
-  if (!EFI_ERROR (gBS->AllocatePool (EfiBootServicesData, DJ_SNAP_SIZE, &mSnapRaw)) &&
+  if (Diagnostic && !EFI_ERROR (gBS->AllocatePool (EfiBootServicesData, DJ_SNAP_SIZE, &mSnapRaw)) &&
       (mSnapRaw != NULL))
   {
     CopyMem (mSnapRaw, (VOID *)(UINTN)DJ_BASE, DJ_SNAP_SIZE);
@@ -762,22 +763,21 @@ DiagTraceDxeEntry (
   mLoadImage    = gBS->LoadImage;
   mStartImage   = gBS->StartImage;
   mSetWdt       = gBS->SetWatchdogTimer;
-  gBS->GetMemoryMap    = DjkGetMemoryMap;
   gBS->ExitBootServices = DjkEbs;
-  gBS->LoadImage        = DjkLoadImage;
-  gBS->StartImage       = DjkStartImage;
-  gBS->SetWatchdogTimer = DjkSetWdt;
+  if (Diagnostic) {
+    gBS->GetMemoryMap     = DjkGetMemoryMap;
+    gBS->LoadImage        = DjkLoadImage;
+    gBS->StartImage       = DjkStartImage;
+    gBS->SetWatchdogTimer = DjkSetWdt;
+  }
   DjFixCrc (&gBS->Hdr);
 
   /* hook gRT->ResetSystem (watchdog) — restaure au signal EBS */
   mRtReset = gRT->ResetSystem;
   mRtCrc32Orig = gRT->Hdr.CRC32;  /* CRC de la table ORIGINALE, restaure au signal EBS */
-  gRT->ResetSystem = DjkRtReset;
-  DjFixCrc (&gRT->Hdr);
-
-  /* evenement formel EBS */
+  /* Do not hook runtime until restoration is guaranteed. */
   Status = gBS->CreateEvent (
-                 EVT_NOTIFY_SIGNAL,
+                 EVT_SIGNAL_EXIT_BOOT_SERVICES,
                  TPL_NOTIFY,
                  DjEbsNotify,
                  NULL,
@@ -785,7 +785,11 @@ DiagTraceDxeEntry (
                  );
   if (EFI_ERROR (Status)) {
     mEbsEvent = NULL;
+    DjWrite (DJ_T_DRV, (UINT32)Status, 0);
+    return Status;
   }
+  gRT->ResetSystem = DjkRtReset;
+  DjFixCrc (&gRT->Hdr);
 
   /* groupe EBS_FAILED (echec MapKey) */
   Status = gBS->CreateEventEx (
@@ -798,6 +802,11 @@ DiagTraceDxeEntry (
                  );
   if (EFI_ERROR (Status)) {
     mEbsFailEvent = NULL;
+  }
+
+  if (!Diagnostic) {
+    DjWrite (DJ_T_DRV, 0, 0);
+    return EFI_SUCCESS;
   }
 
   /* heartbeat 1 Hz (10000000 * 100 ns) */
@@ -814,4 +823,20 @@ DiagTraceDxeEntry (
 
   DjWrite (DJ_T_DRV, 0, 0);
   return EFI_SUCCESS;
+}
+
+STATIC EFI_GUID       mReleaseTraceGuid = RELEASE_TRACE_GUID;
+STATIC RELEASE_TRACE  mReleaseTrace = { StartTrace };
+
+EFI_STATUS
+EFIAPI
+DiagTraceDxeEntry (
+  IN EFI_HANDLE        ImageHandle,
+  IN EFI_SYSTEM_TABLE *SystemTable
+  )
+{
+  // BDS calls Start once after the keypad has been connected.
+  return gBS->InstallProtocolInterface (
+                &ImageHandle, &mReleaseTraceGuid, EFI_NATIVE_INTERFACE, &mReleaseTrace
+                );
 }

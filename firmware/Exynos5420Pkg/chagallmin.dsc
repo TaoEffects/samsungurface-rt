@@ -306,7 +306,7 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoVerticalResolution|800
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutColumn|160
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutRow|42
-  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|12
+  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|0
 
 ################################################################################
 #
@@ -336,6 +336,7 @@
   ArmPkg/Drivers/CpuDxe/CpuDxe.inf
   ArmPkg/Drivers/ArmGic/ArmGicDxe.inf
   Exynos5420Pkg/Drivers/MctTimerDxe/MctTimerDxe.inf
+  Exynos5420Pkg/Drivers/CpuFreqDxe/CpuFreqDxe.inf
   MdeModulePkg/Core/RuntimeDxe/RuntimeDxe.inf
   MdeModulePkg/Universal/SecurityStubDxe/SecurityStubDxe.inf
   MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf

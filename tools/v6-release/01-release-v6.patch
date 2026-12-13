@@ -1,0 +1,455 @@
+diff --git a/Exynos5420Pkg/Drivers/DiagTraceDxe/DiagTraceDxe.c b/Exynos5420Pkg/Drivers/DiagTraceDxe/DiagTraceDxe.c
+index 46ece97..04d3abb 100644
+--- a/Exynos5420Pkg/Drivers/DiagTraceDxe/DiagTraceDxe.c
++++ b/Exynos5420Pkg/Drivers/DiagTraceDxe/DiagTraceDxe.c
+@@ -29,6 +29,7 @@
+ #include <Library/DebugLib.h>
+ #include <Protocol/GraphicsOutput.h>
+ #include "../../Include/DiagJournal.h"
++#include "../../Include/ReleaseTrace.h"
+ 
+ /* declarations avancees (DjkRtReset utilisee par le heartbeat) */
+ STATIC VOID EFIAPI DjkRtReset (
+@@ -658,7 +659,7 @@ DjkRtReset (
+   )
+ {
+   mRstCalls++;
+-  DjLogCrit (DJ_T_RESET, (UINT32)ResetType, ((UINT64)(UINT32)ResetStatus << 32) | 0x10000u);
++  DjWriteCrit (DJ_T_RESET, (UINT32)ResetType, ((UINT64)(UINT32)ResetStatus << 32) | 0x10000u);
+   mRtReset (ResetType, ResetStatus, DataSize, ResetData);
+ }
+ 
+@@ -701,11 +702,11 @@ STATIC EFI_HANDLE    mSnapHandle = NULL;
+ 
+ /* ---------------- entree ---------------- */
+ 
++STATIC
+ EFI_STATUS
+ EFIAPI
+-DiagTraceDxeEntry (
+-  IN EFI_HANDLE        ImageHandle,
+-  IN EFI_SYSTEM_TABLE *SystemTable
++StartTrace (
++  IN BOOLEAN Diagnostic
+   )
+ {
+   volatile DJ_HEADER  *H = (volatile DJ_HEADER *)(UINTN)DJ_BASE;
+@@ -716,7 +717,7 @@ DiagTraceDxeEntry (
+      La copie ne modifie pas la source. */
+   mSnapRaw = NULL;
+   ZeroMem (&mSnap, sizeof (mSnap));
+-  if (!EFI_ERROR (gBS->AllocatePool (EfiBootServicesData, DJ_SNAP_SIZE, &mSnapRaw)) &&
++  if (Diagnostic && !EFI_ERROR (gBS->AllocatePool (EfiBootServicesData, DJ_SNAP_SIZE, &mSnapRaw)) &&
+       (mSnapRaw != NULL))
+   {
+     CopyMem (mSnapRaw, (VOID *)(UINTN)DJ_BASE, DJ_SNAP_SIZE);
+@@ -762,22 +763,21 @@ DiagTraceDxeEntry (
+   mLoadImage    = gBS->LoadImage;
+   mStartImage   = gBS->StartImage;
+   mSetWdt       = gBS->SetWatchdogTimer;
+-  gBS->GetMemoryMap    = DjkGetMemoryMap;
+   gBS->ExitBootServices = DjkEbs;
+-  gBS->LoadImage        = DjkLoadImage;
+-  gBS->StartImage       = DjkStartImage;
+-  gBS->SetWatchdogTimer = DjkSetWdt;
++  if (Diagnostic) {
++    gBS->GetMemoryMap     = DjkGetMemoryMap;
++    gBS->LoadImage        = DjkLoadImage;
++    gBS->StartImage       = DjkStartImage;
++    gBS->SetWatchdogTimer = DjkSetWdt;
++  }
+   DjFixCrc (&gBS->Hdr);
+ 
+   /* hook gRT->ResetSystem (watchdog) — restaure au signal EBS */
+   mRtReset = gRT->ResetSystem;
+   mRtCrc32Orig = gRT->Hdr.CRC32;  /* CRC de la table ORIGINALE, restaure au signal EBS */
+-  gRT->ResetSystem = DjkRtReset;
+-  DjFixCrc (&gRT->Hdr);
+-
+-  /* evenement formel EBS */
++  /* Do not hook runtime until restoration is guaranteed. */
+   Status = gBS->CreateEvent (
+-                 EVT_NOTIFY_SIGNAL,
++                 EVT_SIGNAL_EXIT_BOOT_SERVICES,
+                  TPL_NOTIFY,
+                  DjEbsNotify,
+                  NULL,
+@@ -785,7 +785,11 @@ DiagTraceDxeEntry (
+                  );
+   if (EFI_ERROR (Status)) {
+     mEbsEvent = NULL;
++    DjWrite (DJ_T_DRV, (UINT32)Status, 0);
++    return Status;
+   }
++  gRT->ResetSystem = DjkRtReset;
++  DjFixCrc (&gRT->Hdr);
+ 
+   /* groupe EBS_FAILED (echec MapKey) */
+   Status = gBS->CreateEventEx (
+@@ -800,6 +804,11 @@ DiagTraceDxeEntry (
+     mEbsFailEvent = NULL;
+   }
+ 
++  if (!Diagnostic) {
++    DjWrite (DJ_T_DRV, 0, 0);
++    return EFI_SUCCESS;
++  }
++
+   /* heartbeat 1 Hz (10000000 * 100 ns) */
+   Status = gBS->CreateEvent (
+                  EVT_TIMER | EVT_NOTIFY_SIGNAL,
+@@ -815,3 +824,19 @@ DiagTraceDxeEntry (
+   DjWrite (DJ_T_DRV, 0, 0);
+   return EFI_SUCCESS;
+ }
++
++STATIC EFI_GUID       mReleaseTraceGuid = RELEASE_TRACE_GUID;
++STATIC RELEASE_TRACE  mReleaseTrace = { StartTrace };
++
++EFI_STATUS
++EFIAPI
++DiagTraceDxeEntry (
++  IN EFI_HANDLE        ImageHandle,
++  IN EFI_SYSTEM_TABLE *SystemTable
++  )
++{
++  // BDS calls Start once after the keypad has been connected.
++  return gBS->InstallProtocolInterface (
++                &ImageHandle, &mReleaseTraceGuid, EFI_NATIVE_INTERFACE, &mReleaseTrace
++                );
++}
+diff --git a/Exynos5420Pkg/Include/ReleaseTrace.h b/Exynos5420Pkg/Include/ReleaseTrace.h
+new file mode 100644
+index 0000000..ca5cea0
+--- /dev/null
++++ b/Exynos5420Pkg/Include/ReleaseTrace.h
+@@ -0,0 +1,9 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#ifndef RELEASE_TRACE_H_
++#define RELEASE_TRACE_H_
++// Private, boot-services-only handoff. No new runtime or NVRAM state.
++#define RELEASE_TRACE_GUID { 0x47d2276a, 0x782d, 0x49d1, {0xb2,0xd4,0x53,0xa9,0x0d,0xaa,0x4a,0x81} }
++typedef struct {
++  EFI_STATUS (EFIAPI *Start) (IN BOOLEAN Diagnostic);
++} RELEASE_TRACE;
++#endif
+diff --git a/Exynos5420Pkg/Library/PlatformBootManagerLibDiag/PlatformBm.c b/Exynos5420Pkg/Library/PlatformBootManagerLibDiag/PlatformBm.c
+index 5a33889..de1a16a 100644
+--- a/Exynos5420Pkg/Library/PlatformBootManagerLibDiag/PlatformBm.c
++++ b/Exynos5420Pkg/Library/PlatformBootManagerLibDiag/PlatformBm.c
+@@ -37,6 +37,7 @@
+ #include <Guid/SerialPortLibVendor.h>
+ 
+ #include "PlatformBm.h"
++#include "ReleaseBoot.h"
+ 
+ #define DP_NODE_LEN(Type)  { (UINT8)sizeof (Type), (UINT8)(sizeof (Type) >> 8) }
+ 
+@@ -798,10 +799,6 @@ PlatformBootManagerBeforeConsole (
+     NULL
+     );
+ 
+-  //
+-  // Register platform-specific boot options and keyboard shortcuts.
+-  //
+-  PlatformRegisterOptionsAndKeys ();
+ }
+ 
+ STATIC
+@@ -1004,6 +1001,15 @@ PlatformBootManagerAfterConsole (
+   UINTN                         PosY;
+   EFI_INPUT_KEY                 Key;
+ 
++  EFI_BOOT_MANAGER_LOAD_OPTION  Menu;
++
++  if (!ReleaseSelectMode ()) {
++    ReleaseReturned (ReleaseWindows ());
++    return;
++  }
++
++  // Diagnostic path only. Never let a cached BootNext bypass Vol+.
++  PlatformRegisterOptionsAndKeys ();
+   FirmwareVerLength = StrLen (PcdGetPtr (PcdFirmwareVersionString));
+ 
+   //
+@@ -1064,25 +1070,13 @@ PlatformBootManagerAfterConsole (
+   Key.UnicodeChar = L's';
+   PlatformRegisterFvBootOption (&gUefiShellFileGuid, L"UEFI Shell", 0, &Key);
+ 
+-  //
+-  // 020-min v3 (session 8) : purge BootOrder AVANT que BdsEntry ne traite
+-  // le BootOrder - BdsEntry ne peut donc jamais auto-booter une option
+-  // decouverte (ex. \EFI\Boot\bootarm.efi de la microSD, creee par
+-  // RefreshAllBootOption apres ConnectAll). L ecran de reference
+-  // systematique est DiagSeq (BootManagerMenuFile). Constate sur le T700 :
+-  // le varstore RAM emulate SURVIT au reboot chaud S-Boot, donc l option
+-  // microSD creee au 1er passage etait bootee automatiquement au 2e
+-  // (Windows Boot Manager « Loading files » puis ecran noir). Windows
+-  // sera relance explicitement quand nous le deciderons.
+-  //
+-  Status = gRT->SetVariable (
+-                  L"BootOrder",
+-                  &gEfiGlobalVariableGuid,
+-                  EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS | EFI_VARIABLE_NON_VOLATILE,
+-                  0,
+-                  NULL
+-                  );
+-  DEBUG ((DEBUG_INFO, "PlatformBootManagerDiag: BootOrder purged (%r)\n", Status));
++  Status = EfiBootManagerGetBootManagerMenu (&Menu);
++  if (!EFI_ERROR (Status)) {
++    EfiBootManagerBoot (&Menu);
++    Status = Menu.Status;
++    EfiBootManagerFreeLoadOption (&Menu);
++  }
++  ReleaseReturned (Status);
+ }
+ 
+ /**
+@@ -1103,6 +1097,9 @@ PlatformBootManagerWaitCallback (
+   EFI_STATUS                           Status;
+ 
+   Timeout = PcdGet16 (PcdPlatformBootTimeOut);
++  if (Timeout == 0) {
++    return;
++  }
+ 
+   Black.Raw = 0x00000000;
+   White.Raw = 0x00FFFFFF;
+diff --git a/Exynos5420Pkg/Library/PlatformBootManagerLibDiag/PlatformBootManagerLibDiag.inf b/Exynos5420Pkg/Library/PlatformBootManagerLibDiag/PlatformBootManagerLibDiag.inf
+index 9b09217..70c05c9 100644
+--- a/Exynos5420Pkg/Library/PlatformBootManagerLibDiag/PlatformBootManagerLibDiag.inf
++++ b/Exynos5420Pkg/Library/PlatformBootManagerLibDiag/PlatformBootManagerLibDiag.inf
+@@ -29,6 +29,7 @@
+ [Sources]
+   PlatformBm.c
+   PlatformBm.h
++  ReleaseBoot.h
+ 
+ [Packages]
+   ArmPkg/ArmPkg.dec
+@@ -46,6 +47,7 @@
+   DevicePathLib
+   DxeServicesLib
+   HobLib
++  IoLib
+   MemoryAllocationLib
+   PcdLib
+   PrintLib
+@@ -72,6 +74,7 @@
+   gEfiMdeModulePkgTokenSpaceGuid.PcdEmuVariableNvModeEnable
+ 
+ [Guids]
++  gEfiGlobalVariableGuid
+   gBootDiscoveryPolicyMgrFormsetGuid
+   gEdkiiNonDiscoverableEhciDeviceGuid
+   gEdkiiNonDiscoverableUhciDeviceGuid
+@@ -86,6 +89,7 @@
+   gUefiShellFileGuid
+ 
+ [Protocols]
++  gEfiPartitionInfoProtocolGuid
+   gEdkiiNonDiscoverableDeviceProtocolGuid
+   gEfiBootManagerPolicyProtocolGuid
+   gEfiDevicePathProtocolGuid
+diff --git a/Exynos5420Pkg/Library/PlatformBootManagerLibDiag/ReleaseBoot.h b/Exynos5420Pkg/Library/PlatformBootManagerLibDiag/ReleaseBoot.h
+new file mode 100644
+index 0000000..559ac31
+--- /dev/null
++++ b/Exynos5420Pkg/Library/PlatformBootManagerLibDiag/ReleaseBoot.h
+@@ -0,0 +1,183 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++// Private implementation included only by PlatformBm.c.
++#include <Library/IoLib.h>
++#include <Protocol/PartitionInfo.h>
++#include <Protocol/SimpleFileSystem.h>
++#include "../../Include/ReleaseTrace.h"
++
++STATIC EFI_GUID mSdGuid = {
++  0x5420dc02, 0x805a, 0x4c68, { 0x9d, 0x02, 0x12, 0x22, 0x00, 0x00, 0x00, 0x02 }
++};
++STATIC EFI_GUID mEmmcGuid = {
++  0x5420dc00, 0x805a, 0x4c68, { 0x9d, 0x00, 0x12, 0x20, 0x00, 0x00, 0x00, 0x00 }
++};
++STATIC CHAR16 mBootArm[] = L"\\EFI\\Microsoft\\Boot\\bootarm.efi";
++
++STATIC
++BOOLEAN
++ReleaseSelectMode (VOID)
++{
++  EFI_GUID       Guid = RELEASE_TRACE_GUID;
++  RELEASE_TRACE  *Trace;
++  EFI_STATUS     Status;
++  BOOLEAN        Diagnostic;
++
++  // GPX0DAT, GPX0_2 active low. No timer, no key queue, no wait.
++  Diagnostic = (MmioRead32 (0x13400C04U) & BIT2) == 0;
++  Status = gBS->LocateProtocol (&Guid, NULL, (VOID **)&Trace);
++  if (!EFI_ERROR (Status)) {
++    Status = Trace->Start (Diagnostic);
++  }
++  if (EFI_ERROR (Status)) {
++    DEBUG ((DEBUG_ERROR, "v6: trace unavailable %r\n", Status));
++  }
++  return Diagnostic;
++}
++
++// Return 2 for the SD ESP, 1 for another eligible filesystem, 0 to skip.
++// DwMmcBuildDevicePath publishes a vendor node, not an SD messaging node.
++STATIC
++UINTN
++ReleaseRank (EFI_HANDLE Handle)
++{
++  EFI_DEVICE_PATH_PROTOCOL     *Node;
++  EFI_PARTITION_INFO_PROTOCOL  *Part;
++  BOOLEAN                      Sd;
++  BOOLEAN                      Gpt;
++  VENDOR_DEVICE_PATH           *Vendor;
++  HARDDRIVE_DEVICE_PATH        *Hd;
++
++  Node = DevicePathFromHandle (Handle);
++  if (Node == NULL) {
++    return 0;
++  }
++  Sd = FALSE;
++  Gpt = FALSE;
++  for (; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
++    if ((DevicePathType (Node) == HARDWARE_DEVICE_PATH) &&
++        (DevicePathSubType (Node) == HW_VENDOR_DP) &&
++        (DevicePathNodeLength (Node) >= sizeof (VENDOR_DEVICE_PATH))) {
++      Vendor = (VENDOR_DEVICE_PATH *)Node;
++      if (CompareGuid (&Vendor->Guid, &mEmmcGuid)) {
++        return 0;
++      }
++      if (CompareGuid (&Vendor->Guid, &mSdGuid)) {
++        Sd = TRUE;
++      }
++    }
++    if ((DevicePathType (Node) == MEDIA_DEVICE_PATH) &&
++        (DevicePathSubType (Node) == MEDIA_HARDDRIVE_DP) &&
++        (DevicePathNodeLength (Node) == sizeof (HARDDRIVE_DEVICE_PATH))) {
++      Hd = (HARDDRIVE_DEVICE_PATH *)Node;
++      Gpt = (Hd->MBRType == MBR_TYPE_EFI_PARTITION_TABLE_HEADER) &&
++            (Hd->SignatureType == SIGNATURE_TYPE_GUID);
++    }
++  }
++  if (Sd && Gpt &&
++      !EFI_ERROR (gBS->HandleProtocol (Handle, &gEfiPartitionInfoProtocolGuid, (VOID **)&Part)) &&
++      (Part->Type == PARTITION_TYPE_GPT) && Part->System) {
++    return 2;
++  }
++  return 1;
++}
++
++STATIC
++EFI_STATUS
++ReleaseWindows (VOID)
++{
++  EFI_STATUS                      Status;
++  EFI_HANDLE                      *Handles;
++  UINTN                           Count;
++  UINTN                           Index;
++  UINTN                           Pass;
++  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs;
++  EFI_FILE_PROTOCOL               *Root;
++  EFI_FILE_PROTOCOL               *File;
++  EFI_DEVICE_PATH_PROTOCOL        *Full;
++  EFI_DEVICE_PATH_PROTOCOL        *Path;
++  EFI_BOOT_MANAGER_LOAD_OPTION    Option;
++  UINT16                          Order;
++
++  if (!PcdGetBool (PcdEmuVariableNvModeEnable)) {
++    return EFI_UNSUPPORTED;
++  }
++  EfiBootManagerConnectAll ();
++  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid,
++                                     NULL, &Count, &Handles);
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++
++  Full = NULL;
++  Path = NULL;
++  for (Pass = 2; (Pass != 0) && (Full == NULL); --Pass) {
++    for (Index = 0; Index < Count; ++Index) {
++      if (ReleaseRank (Handles[Index]) != Pass) {
++        continue;
++      }
++      Status = gBS->HandleProtocol (Handles[Index], &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
++      if (EFI_ERROR (Status) || EFI_ERROR (Fs->OpenVolume (Fs, &Root))) {
++        continue;
++      }
++      Status = Root->Open (Root, &File, mBootArm, EFI_FILE_MODE_READ, 0);
++      Root->Close (Root);
++      if (EFI_ERROR (Status)) {
++        continue;
++      }
++      File->Close (File);
++      Full = FileDevicePath (Handles[Index], mBootArm);
++      if (Full == NULL) {
++        FreePool (Handles);
++        return EFI_OUT_OF_RESOURCES;
++      }
++      Path = Full;
++      if (Pass == 2) {
++        // Short-form HD(GPT,...)/File. BDS expands it using the partition GUID.
++        while (!IsDevicePathEnd (Path) &&
++               ((DevicePathType (Path) != MEDIA_DEVICE_PATH) ||
++                (DevicePathSubType (Path) != MEDIA_HARDDRIVE_DP))) {
++          Path = NextDevicePathNode (Path);
++        }
++      }
++      break;
++    }
++  }
++  FreePool (Handles);
++  if (Full == NULL) {
++    return EFI_NOT_FOUND;
++  }
++  Status = EfiBootManagerInitializeLoadOption (
++             &Option, 0, LoadOptionTypeBoot, LOAD_OPTION_ACTIVE,
++             L"Windows Boot Manager", Path, NULL, 0
++             );
++  FreePool (Full);
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++  Status = EfiBootManagerLoadOptionToVariable (&Option);
++  if (!EFI_ERROR (Status)) {
++    Order = 0;
++    Status = gRT->SetVariable (
++                    L"BootOrder", &gEfiGlobalVariableGuid,
++                    EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS |
++                    EFI_VARIABLE_RUNTIME_ACCESS, sizeof (Order), &Order
++                    );
++  }
++  if (!EFI_ERROR (Status)) {
++    // Use BDS explicitly before generic BootNext/menu/recovery processing.
++    EfiBootManagerBoot (&Option);
++    Status = Option.Status;
++  }
++  EfiBootManagerFreeLoadOption (&Option);
++  return Status;
++}
++
++STATIC
++VOID
++ReleaseReturned (EFI_STATUS Status)
++{
++  // Never silently fall through to a different device or an automatic export.
++  gBS->SetWatchdogTimer (0, 0, 0, NULL);
++  Print (L"v6: boot returned (%r). Restart holding Vol+ for DiagSeq.\r\n", Status);
++  CpuDeadLoop ();
++}
+diff --git a/Exynos5420Pkg/chagallmin.dsc b/Exynos5420Pkg/chagallmin.dsc
+index 6c9a0df..7cfddcb 100644
+--- a/Exynos5420Pkg/chagallmin.dsc
++++ b/Exynos5420Pkg/chagallmin.dsc
+@@ -306,7 +306,7 @@
+   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoVerticalResolution|800
+   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutColumn|160
+   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutRow|42
+-  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|12
++  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|0
+ 
+ ################################################################################
+ #

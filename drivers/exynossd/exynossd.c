@@ -174,6 +174,11 @@ typedef struct {
   PVOID       Worker;
   KSPIN_LOCK  Lock;
   LIST_ENTRY  Pending;
+  EX_RUNDOWN_REF Workers;
+  volatile LONG Stopped;
+  volatile LONG PauseDetect;
+  SRB_EXT     Barrier;          // fallback for control SRBs without an extension
+  BOOLEAN     BarrierBusy;
   BOOLEAN     WorkerQueued;     // one work item covers the SRB queue and card-detect work
   BOOLEAN     CdPending;        // card-detect work waiting for the worker
   BOOLEAN     CdConfirmed;      // debounced level: TRUE = card in the slot
@@ -786,6 +791,7 @@ CdTimerDpc (PKDPC Dpc, PVOID DeferredContext, PVOID SystemArgument1, PVOID Syste
   UNREFERENCED_PARAMETER (SystemArgument2);
 
   Dev  = DeferredContext;
+  if (Dev->Stopped || Dev->PauseDetect || !Dev->Worker) return;
   Raw  = CdRaw (Dev);
   Need = (Raw != Dev->CdConfirmed);
   if (!Need && Raw && !Dev->MediaPresent && (Dev->NextRetry != 0) &&
@@ -797,16 +803,29 @@ CdTimerDpc (PKDPC Dpc, PVOID DeferredContext, PVOID SystemArgument1, PVOID Syste
   }
 
   KeAcquireSpinLock (&Dev->Lock, &Irql);
-  Dev->CdPending = TRUE;
+  if (Dev->Stopped || Dev->PauseDetect) {
+    KeReleaseSpinLock (&Dev->Lock, Irql);
+    return;
+  }
   Kick = !Dev->WorkerQueued;
+  if (Kick && !ExAcquireRundownProtection (&Dev->Workers)) {
+    KeReleaseSpinLock (&Dev->Lock, Irql);
+    return;
+  }
+  Dev->CdPending = TRUE;
   Dev->WorkerQueued = TRUE;
   KeReleaseSpinLock (&Dev->Lock, Irql);
 
   if (Kick && (StorPortQueueWorkItem (Dev, Worker, Dev->Worker, NULL) != STOR_STATUS_SUCCESS)) {
-    OsLog ("exynossd: card-detect work item unavailable (worker %p), leaving it queued", Dev->Worker);
+    // Defer card detection to the next tick. An SRB may have joined us
+    // while QueueWorkItem was in progress. Never strand it.
     KeAcquireSpinLock (&Dev->Lock, &Irql);
-    Dev->WorkerQueued = FALSE;
+    Dev->CdPending = FALSE;
+    Kick = !IsListEmpty (&Dev->Pending);
+    Dev->WorkerQueued = Kick;
     KeReleaseSpinLock (&Dev->Lock, Irql);
+    if (Kick) Worker (Dev, NULL, NULL);  // same inline fallback as HwStartIo
+    else ExReleaseRundownProtection (&Dev->Workers);
   }
 }
 
@@ -1076,7 +1095,7 @@ Worker (PVOID DeviceExtension, PVOID Context, PVOID WorkerHandle)
   KIRQL                Irql;
 
   UNREFERENCED_PARAMETER (Context);
-  UNREFERENCED_PARAMETER (WorkerHandle);
+  // Inline fallback must not debounce or initialise a card at DISPATCH.
 
   Dev = DeviceExtension;
   for ( ; ; ) {
@@ -1092,15 +1111,28 @@ Worker (PVOID DeviceExtension, PVOID Context, PVOID WorkerHandle)
     } else {
       Dev->WorkerQueued = FALSE;
       KeReleaseSpinLock (&Dev->Lock, Irql);
+      ExReleaseRundownProtection (&Dev->Workers);
       return;
     }
     KeReleaseSpinLock (&Dev->Lock, Irql);
 
     if (CardWork) {
-      HandleCardDetect (Dev);
+      if (!Dev->Stopped && !Dev->PauseDetect && WorkerHandle != NULL) HandleCardDetect (Dev);
       continue;
     }
 
+    if (Srb->Function != SRB_FUNCTION_EXECUTE_SCSI) {
+      // FIFO fence: prior synchronous IDMAC transfers have returned.
+      // No software write cache. Do not cut slot power or reject later I/O.
+      if (Srb->SrbExtension == NULL) {
+        KeAcquireSpinLock (&Dev->Lock, &Irql);
+        Dev->BarrierBusy = FALSE;
+        KeReleaseSpinLock (&Dev->Lock, Irql);
+      }
+      Srb->SrbStatus = SRB_STATUS_SUCCESS;
+      StorPortNotification (RequestComplete, Dev, Srb);
+      continue;
+    }
     Srb->SrbStatus = ExecuteScsi (Dev, Srb);
     Srb->ScsiStatus = (Srb->SrbStatus == SRB_STATUS_SUCCESS) ? SCSISTAT_GOOD : SCSISTAT_CHECK_CONDITION;
 
@@ -1141,14 +1173,58 @@ HwStartIo (PVOID DeviceExtension, PSCSI_REQUEST_BLOCK Srb)
   Dev = DeviceExtension;
 
   switch (Srb->Function) {
+    case SRB_FUNCTION_PNP: {
+      PSCSI_PNP_REQUEST_BLOCK Pnp = (PSCSI_PNP_REQUEST_BLOCK)Srb;
+      if ((Pnp->SrbPnPFlags & SRB_PNP_FLAGS_ADAPTER_REQUEST) &&
+          Pnp->PnPAction == StorStartDevice) InterlockedExchange (&Dev->PauseDetect, 0);
+      if (!(Pnp->SrbPnPFlags & SRB_PNP_FLAGS_ADAPTER_REQUEST) ||
+          ((Pnp->PnPAction != StorStopDevice) && (Pnp->PnPAction != StorRemoveDevice) &&
+           (Pnp->PnPAction != StorSurpriseRemoval))) {
+        Srb->SrbStatus = SRB_STATUS_SUCCESS;
+        break;
+      }
+      InterlockedExchange (&Dev->PauseDetect, 1);
+      // Adapter teardown is owned by HwAdapterControl / HwFreeAdapterResources.
+      OsLog ("exynossd: adapter PnP fence %d", Pnp->PnPAction);
+      goto Enqueue;
+    }
+    case SRB_FUNCTION_FLUSH:
+    case SRB_FUNCTION_SHUTDOWN:
+      if (Srb->Function == SRB_FUNCTION_SHUTDOWN) InterlockedExchange (&Dev->PauseDetect, 1);
+      OsLog ("exynossd: fence 0x%02x", Srb->Function);
+      goto Enqueue;
     case SRB_FUNCTION_EXECUTE_SCSI:
       if ((Srb->PathId != 0) || (Srb->TargetId != 0) || (Srb->Lun != 0)) {
         Srb->SrbStatus = SRB_STATUS_SELECTION_TIMEOUT;
         break;
       }
-      Ext      = Srb->SrbExtension;
-      Ext->Srb = Srb;
+      if (Dev->Stopped) {
+        Srb->SrbStatus = SRB_STATUS_NO_DEVICE;
+        break;
+      }
+Enqueue:
       KeAcquireSpinLock (&Dev->Lock, &Irql);
+      if (Srb->Function != SRB_FUNCTION_EXECUTE_SCSI && !Dev->WorkerQueued) {
+        KeReleaseSpinLock (&Dev->Lock, Irql);
+        Srb->SrbStatus = SRB_STATUS_SUCCESS;
+        break;
+      }
+      Ext = Srb->SrbExtension;
+      if (!Ext && (Srb->Function == SRB_FUNCTION_EXECUTE_SCSI || Dev->BarrierBusy)) {
+        KeReleaseSpinLock (&Dev->Lock, Irql);
+        Srb->SrbStatus = SRB_STATUS_BUSY;
+        break;
+      }
+      if (!Dev->WorkerQueued && !ExAcquireRundownProtection (&Dev->Workers)) {
+        KeReleaseSpinLock (&Dev->Lock, Irql);
+        Srb->SrbStatus = SRB_STATUS_NO_DEVICE;
+        break;
+      }
+      if (!Ext) {
+        Ext = &Dev->Barrier;
+        Dev->BarrierBusy = TRUE;
+      }
+      Ext->Srb = Srb;
       InsertTailList (&Dev->Pending, &Ext->Link);
       Kick = !Dev->WorkerQueued;
       Dev->WorkerQueued = TRUE;
@@ -1171,12 +1247,9 @@ HwStartIo (PVOID DeviceExtension, PSCSI_REQUEST_BLOCK Srb)
       }
       return TRUE;
 
-    case SRB_FUNCTION_FLUSH:
-    case SRB_FUNCTION_SHUTDOWN:
     case SRB_FUNCTION_RESET_BUS:
     case SRB_FUNCTION_RESET_DEVICE:
     case SRB_FUNCTION_RESET_LOGICAL_UNIT:
-    case SRB_FUNCTION_PNP:
     case SRB_FUNCTION_POWER:
       Srb->SrbStatus = SRB_STATUS_SUCCESS;
       break;
@@ -1249,9 +1322,11 @@ HwAdapterControl (PVOID DeviceExtension, SCSI_ADAPTER_CONTROL_TYPE ControlType, 
       List->SupportedTypeList[ScsiQuerySupportedControlTypes] = TRUE;
       return ScsiAdapterControlSuccess;
     case ScsiStopAdapter:
-      (VOID)KeCancelTimer (&Dev->CdTimer);
+      InterlockedExchange (&Dev->Stopped, 1); // no waiting at DIRQL
       return ScsiAdapterControlSuccess;
     case ScsiRestartAdapter:
+      InterlockedExchange (&Dev->PauseDetect, 0);
+      InterlockedExchange (&Dev->Stopped, 0);
       return ScsiAdapterControlSuccess;
     default:
       return ScsiAdapterControlUnsuccessful;
@@ -1275,6 +1350,8 @@ HwFindAdapter (PVOID DeviceExtension, PVOID HwContext, PVOID BusInformation, PVO
   Dev = DeviceExtension;
   OsLog ("exynossd: HwFindAdapter, interface %d, %lu access ranges",
          ConfigInfo->AdapterInterfaceType, ConfigInfo->NumberOfAccessRanges);
+  ExInitializeRundownProtection (&Dev->Workers);
+  Dev->Stopped = Dev->PauseDetect = 0;
   KeInitializeSpinLock (&Dev->Lock);
   InitializeListHead (&Dev->Pending);
   KeInitializeTimer (&Dev->CdTimer);
@@ -1395,7 +1472,18 @@ HwFreeAdapterResources (PVOID DeviceExtension)
 
   Dev = DeviceExtension;
   OsLog ("exynossd: free adapter resources");
+  InterlockedExchange (&Dev->Stopped, 1);
+  // Final Storport callback (PASSIVE_LEVEL), no lock held. Drain the timer
+  // before worker rundown: a DPC may have passed the stop gate already.
   (VOID)KeCancelTimer (&Dev->CdTimer);
+  (VOID)KeRemoveQueueDpc (&Dev->CdDpc);
+  KeFlushQueuedDpcs ();
+  ExWaitForRundownProtectionRelease (&Dev->Workers);
+  if (Dev->Worker != NULL) {
+    ULONG Result = StorPortFreeWorker (Dev, Dev->Worker);
+    if (Result == STOR_STATUS_SUCCESS) Dev->Worker = NULL;
+    else OsLog ("exynossd: free worker status %08lx", Result);
+  }
   if (Dev->GpioRt != NULL) {
     MmUnmapIoSpace (Dev->GpioRt, Dev->GpioRtSize);
     Dev->GpioRt = NULL;

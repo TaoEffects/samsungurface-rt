@@ -37,6 +37,7 @@
 #include <Guid/SerialPortLibVendor.h>
 
 #include "PlatformBm.h"
+#include "ReleaseBoot.h"
 
 #define DP_NODE_LEN(Type)  { (UINT8)sizeof (Type), (UINT8)(sizeof (Type) >> 8) }
 
@@ -798,10 +799,6 @@ PlatformBootManagerBeforeConsole (
     NULL
     );
 
-  //
-  // Register platform-specific boot options and keyboard shortcuts.
-  //
-  PlatformRegisterOptionsAndKeys ();
 }
 
 STATIC
@@ -1004,6 +1001,15 @@ PlatformBootManagerAfterConsole (
   UINTN                         PosY;
   EFI_INPUT_KEY                 Key;
 
+  EFI_BOOT_MANAGER_LOAD_OPTION  Menu;
+
+  if (!ReleaseSelectMode ()) {
+    ReleaseReturned (ReleaseWindows ());
+    return;
+  }
+
+  // Diagnostic path only. Never let a cached BootNext bypass Vol+.
+  PlatformRegisterOptionsAndKeys ();
   FirmwareVerLength = StrLen (PcdGetPtr (PcdFirmwareVersionString));
 
   //
@@ -1064,25 +1070,13 @@ PlatformBootManagerAfterConsole (
   Key.UnicodeChar = L's';
   PlatformRegisterFvBootOption (&gUefiShellFileGuid, L"UEFI Shell", 0, &Key);
 
-  //
-  // 020-min v3 (session 8) : purge BootOrder AVANT que BdsEntry ne traite
-  // le BootOrder - BdsEntry ne peut donc jamais auto-booter une option
-  // decouverte (ex. \EFI\Boot\bootarm.efi de la microSD, creee par
-  // RefreshAllBootOption apres ConnectAll). L ecran de reference
-  // systematique est DiagSeq (BootManagerMenuFile). Constate sur le T700 :
-  // le varstore RAM emulate SURVIT au reboot chaud S-Boot, donc l option
-  // microSD creee au 1er passage etait bootee automatiquement au 2e
-  // (Windows Boot Manager « Loading files » puis ecran noir). Windows
-  // sera relance explicitement quand nous le deciderons.
-  //
-  Status = gRT->SetVariable (
-                  L"BootOrder",
-                  &gEfiGlobalVariableGuid,
-                  EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS | EFI_VARIABLE_NON_VOLATILE,
-                  0,
-                  NULL
-                  );
-  DEBUG ((DEBUG_INFO, "PlatformBootManagerDiag: BootOrder purged (%r)\n", Status));
+  Status = EfiBootManagerGetBootManagerMenu (&Menu);
+  if (!EFI_ERROR (Status)) {
+    EfiBootManagerBoot (&Menu);
+    Status = Menu.Status;
+    EfiBootManagerFreeLoadOption (&Menu);
+  }
+  ReleaseReturned (Status);
 }
 
 /**
@@ -1103,6 +1097,9 @@ PlatformBootManagerWaitCallback (
   EFI_STATUS                           Status;
 
   Timeout = PcdGet16 (PcdPlatformBootTimeOut);
+  if (Timeout == 0) {
+    return;
+  }
 
   Black.Raw = 0x00000000;
   White.Raw = 0x00FFFFFF;

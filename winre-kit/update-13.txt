@@ -1,0 +1,7 @@
+add diag13/winpeshl.ini /Windows/System32/winpeshl.ini
+add diag13/diag.cmd /diag/diag.cmd
+add diag13/sleep.vbs /diag/sleep.vbs
+add diag13/usblogw.exe /diag/usblogw.exe
+add diag13/assign.txt /diag/assign.txt
+add diag13/rt /diag/rt
+add diag13/new /diag/new

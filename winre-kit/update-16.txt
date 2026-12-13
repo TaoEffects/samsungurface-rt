@@ -1,0 +1,9 @@
+delete --force --recursive /diag/new
+delete --force --recursive /diag/rt
+add diag16/winpeshl.ini /Windows/System32/winpeshl.ini
+add diag16/diag.cmd /diag/diag.cmd
+add diag16/sleep.vbs /diag/sleep.vbs
+add diag16/usblogw.exe /diag/usblogw.exe
+add diag16/assign.txt /diag/assign.txt
+add diag16/rt /diag/rt
+add diag16/new /diag/new

@@ -29,6 +29,7 @@
 [Sources]
   PlatformBm.c
   PlatformBm.h
+  ReleaseBoot.h
 
 [Packages]
   ArmPkg/ArmPkg.dec
@@ -46,6 +47,7 @@
   DevicePathLib
   DxeServicesLib
   HobLib
+  IoLib
   MemoryAllocationLib
   PcdLib
   PrintLib
@@ -72,6 +74,7 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdEmuVariableNvModeEnable
 
 [Guids]
+  gEfiGlobalVariableGuid
   gBootDiscoveryPolicyMgrFormsetGuid
   gEdkiiNonDiscoverableEhciDeviceGuid
   gEdkiiNonDiscoverableUhciDeviceGuid
@@ -86,6 +89,7 @@
   gUefiShellFileGuid
 
 [Protocols]
+  gEfiPartitionInfoProtocolGuid
   gEdkiiNonDiscoverableDeviceProtocolGuid
   gEfiBootManagerPolicyProtocolGuid
   gEfiDevicePathProtocolGuid

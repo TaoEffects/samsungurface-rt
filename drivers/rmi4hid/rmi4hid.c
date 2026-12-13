@@ -102,6 +102,7 @@ typedef struct {
   WDFQUEUE      ReportQueue;
   WDFSPINLOCK   Lock;
   WDFIOTARGET   Spb;
+  BOOLEAN       Opened;
   WDFKEY        Key;
   WDFINTERRUPT  Interrupt;
   LARGE_INTEGER Connection;
@@ -109,7 +110,7 @@ typedef struct {
   UCHAR         F01Data, F01Ctrl, F01Query, F12Data, F12Query, F12Mask, F12Off;
   BOOLEAN       Ready;
   FINGER_STATE  Fingers[MAX_CONTACTS];
-  ULONG         Irqs, Delivered, Dropped, Ioctls;
+  ULONG         Irqs, Delivered, Dropped, Ioctls, Useless, Throttled;
 } DEVICE_CONTEXT, *PDEVICE_CONTEXT;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME (DEVICE_CONTEXT, GetCtx)
 
@@ -127,9 +128,11 @@ static VOID RegU (PDEVICE_CONTEXT C, PCWSTR Name, ULONG V)
 
 static NTSTATUS SpbWrite (PDEVICE_CONTEXT C, PUCHAR Buf, ULONG Len)
 {
-  WDF_MEMORY_DESCRIPTOR In; ULONG_PTR Bytes;
+  WDF_MEMORY_DESCRIPTOR In; ULONG_PTR Bytes; WDF_REQUEST_SEND_OPTIONS Opt;
   WDF_MEMORY_DESCRIPTOR_INIT_BUFFER (&In, Buf, Len);
-  return WdfIoTargetSendWriteSynchronously (C->Spb, NULL, &In, NULL, NULL, &Bytes);
+  WDF_REQUEST_SEND_OPTIONS_INIT (&Opt, WDF_REQUEST_SEND_OPTION_TIMEOUT);
+  WDF_REQUEST_SEND_OPTIONS_SET_TIMEOUT (&Opt, WDF_REL_TIMEOUT_IN_MS (500));
+  return WdfIoTargetSendWriteSynchronously (C->Spb, NULL, &In, NULL, &Opt, &Bytes);
 }
 static NTSTATUS SetPage (PDEVICE_CONTEXT C, UCHAR Page)
 {
@@ -146,7 +149,7 @@ static NTSTATUS RmiRead (PDEVICE_CONTEXT C, USHORT Addr, PVOID Buf, ULONG Len)
 {
   UCHAR R; NTSTATUS S;
   SPB_TRANSFER_LIST_AND_ENTRIES (2) Seq;
-  WDF_MEMORY_DESCRIPTOR In; ULONG_PTR Bytes;
+  WDF_MEMORY_DESCRIPTOR In; ULONG_PTR Bytes; WDF_REQUEST_SEND_OPTIONS Opt;
   S = SetPage (C, (UCHAR)(Addr >> 8));
   if (!NT_SUCCESS (S)) return S;
   R = (UCHAR)Addr;
@@ -154,7 +157,9 @@ static NTSTATUS RmiRead (PDEVICE_CONTEXT C, USHORT Addr, PVOID Buf, ULONG Len)
   Seq.List.Transfers[0] = SPB_TRANSFER_LIST_ENTRY_INIT_SIMPLE (SpbTransferDirectionToDevice, 0, &R, 1);
   Seq.List.Transfers[1] = SPB_TRANSFER_LIST_ENTRY_INIT_SIMPLE (SpbTransferDirectionFromDevice, 0, Buf, Len);
   WDF_MEMORY_DESCRIPTOR_INIT_BUFFER (&In, &Seq, sizeof (Seq));
-  return WdfIoTargetSendIoctlSynchronously (C->Spb, NULL, IOCTL_SPB_EXECUTE_SEQUENCE, &In, NULL, NULL, &Bytes);
+  WDF_REQUEST_SEND_OPTIONS_INIT (&Opt, WDF_REQUEST_SEND_OPTION_TIMEOUT);
+  WDF_REQUEST_SEND_OPTIONS_SET_TIMEOUT (&Opt, WDF_REL_TIMEOUT_IN_MS (500));
+  return WdfIoTargetSendIoctlSynchronously (C->Spb, NULL, IOCTL_SPB_EXECUTE_SEQUENCE, &In, NULL, &Opt, &Bytes);
 }
 
 
@@ -265,15 +270,18 @@ static NTSTATUS Rmi4Init (PDEVICE_CONTEXT C)
     if (!NT_SUCCESS (S)) return S;
     if (E[5] == 0 || E[5] == 0xFF) break;
     if (E[5] == 0x01) { C->F01Query = E[0]; C->F01Ctrl = E[2]; C->F01Data = E[3]; }
+    if (E[5] == 0x12 && IntBit + (E[4] & 7) > 8) return STATUS_NOT_SUPPORTED;
     if (E[5] == 0x12) { C->F12Query = E[0]; C->F12Data = E[3]; C->F12Mask = (UCHAR)(((1u << (E[4] & 7)) - 1u) << IntBit); }
     IntBit = (UCHAR)(IntBit + (E[4] & 7));
   }
   if (C->F01Data == 0 || C->F12Data == 0) return STATUS_NOT_FOUND;
   RtlZeroMemory (Q8, sizeof (Q8));
   if (NT_SUCCESS (RmiRead (C, (USHORT)(C->F12Query + 8), Q8, sizeof (Q8)))) C->F12Off = Q8[1] & 1;
-  RmiWrite1 (C, C->F01Ctrl, 0x80);           /* Configured, fonctionnement normal */
-  RmiWrite1 (C, (USHORT)(C->F01Ctrl + 1), 0xFF);   /* toutes les sources d'IT */
-  RmiRead (C, C->F01Data, Clr, sizeof (Clr));
+  if (!C->F12Mask) return STATUS_NOT_SUPPORTED;
+  S = RmiWrite1 (C, C->F01Ctrl, 0x80);
+  if (NT_SUCCESS (S)) S = RmiWrite1 (C, (USHORT)(C->F01Ctrl + 1), C->F12Mask);
+  if (NT_SUCCESS (S)) S = RmiRead (C, C->F01Data, Clr, sizeof (Clr));
+  if (!NT_SUCCESS (S)) return S;
   RegU (C, L"F12Data", C->F12Data); RegU (C, L"F12Mask", C->F12Mask); RegU (C, L"F12Off", C->F12Off);
   OsLog ("rmi4hid: F01 d%02x c%02x F12 d%02x mask %02x off %u", C->F01Data, C->F01Ctrl, C->F12Data, C->F12Mask, C->F12Off);
   return STATUS_SUCCESS;
@@ -291,7 +299,6 @@ static VOID SendReport (PDEVICE_CONTEXT Ctx)
     Report.Contacts[Count].ContactId = (UCHAR)i;
     Report.Contacts[Count].X = F->X;
     Report.Contacts[Count].Y = F->Y;
-    F->Active = F->Down;
     Count++;
   }
   if (Count == 0) return;
@@ -303,7 +310,10 @@ static VOID SendReport (PDEVICE_CONTEXT Ctx)
   if ((Ctx->Delivered++ % 50) == 0) OsLog ("rmi4hid: %lu rapports, %u contacts, (%u,%u)", Ctx->Delivered, Count, Report.Contacts[0].X, Report.Contacts[0].Y);
   if (NT_SUCCESS (WdfRequestRetrieveOutputMemory (Request, &Memory)) &&
       NT_SUCCESS (WdfMemoryCopyFromBuffer (Memory, 0, &Report, sizeof (Report))))
+  {
+    for (ULONG i = 0; i < MAX_CONTACTS; i++) Ctx->Fingers[i].Active = Ctx->Fingers[i].Down;
     WdfRequestCompleteWithInformation (Request, STATUS_SUCCESS, sizeof (Report));
+  }
   else
     WdfRequestComplete (Request, STATUS_BUFFER_TOO_SMALL);
 }
@@ -311,13 +321,27 @@ static VOID SendReport (PDEVICE_CONTEXT Ctx)
 BOOLEAN EvtIsr (WDFINTERRUPT Interrupt, ULONG MessageId)
 {
   PDEVICE_CONTEXT C = GetCtx (WdfInterruptGetDevice (Interrupt));
-  UCHAR St[2], Buf[MAX_CONTACTS * F12_RECORD];
+  UCHAR St[2] = { 0xEE, 0xEE }, Buf[MAX_CONTACTS * F12_RECORD];
   UNREFERENCED_PARAMETER (MessageId);
+  NTSTATUS S;
   C->Irqs++;
-  if (!C->Ready || !NT_SUCCESS (RmiRead (C, C->F01Data, St, 2))) return TRUE;
-  if (St[0] & 0x80) RmiWrite1 (C, C->F01Ctrl, 0x80);      /* la puce a redemarre */
-  if ((St[1] & C->F12Mask) == 0) return TRUE;
-  if (!NT_SUCCESS (RmiRead (C, (USHORT)(C->F12Data + C->F12Off), Buf, sizeof (Buf)))) return TRUE;
+  /* v05 : garde anti-tempete. Une ligne de niveau qui reste basse sans donnees
+     tactiles ne doit jamais monopoliser l'unique coeur : au-dela de 20 IRQ
+     inutiles d'affilee, on dort 20 ms par IRQ (50 Hz max), et on le journalise. */
+  if (!C->Ready) { S = STATUS_DEVICE_NOT_READY; St[0] = St[1] = 0xEE; goto Useless; }
+  S = RmiRead (C, C->F01Data, St, 2);
+  if (C->Irqs <= 5 || (C->Irqs % 500) == 0)
+    OsLog ("rmi4hid: IRQ %lu st 0x%08lx f01 %02x %02x inutiles %lu freins %lu rapports %lu",
+           C->Irqs, S, NT_SUCCESS (S) ? St[0] : 0xEE, NT_SUCCESS (S) ? St[1] : 0xEE, C->Useless, C->Throttled, C->Delivered);
+  if (!NT_SUCCESS (S)) goto Useless;
+  if (St[0] & 0x80) {
+    OsLog ("rmi4hid: reset/config perdue (f01 %02x), reconfiguration", St[0]);
+    if (!NT_SUCCESS (RmiWrite1 (C, C->F01Ctrl, 0x80))) goto Useless;
+    if (!NT_SUCCESS (RmiWrite1 (C, (USHORT)(C->F01Ctrl + 1), C->F12Mask))) goto Useless;
+  }
+  if ((St[1] & C->F12Mask) == 0) goto Useless;
+  if (!NT_SUCCESS (RmiRead (C, (USHORT)(C->F12Data + C->F12Off), Buf, sizeof (Buf)))) goto Useless;
+  C->Useless = 0;
   for (ULONG i = 0; i < MAX_CONTACTS; i++) {
     PUCHAR R = &Buf[i * F12_RECORD];
     USHORT X = (USHORT)(R[1] | (R[2] << 8)), Y = (USHORT)(R[3] | (R[4] << 8));
@@ -328,8 +352,14 @@ BOOLEAN EvtIsr (WDFINTERRUPT Interrupt, ULONG MessageId)
     }
     C->Fingers[i].Down = Down;
   }
-  if (C->Irqs == 1 || (C->Irqs % 200) == 0) RegU (C, L"IrqCount", C->Irqs);
   SendReport (C);
+  return TRUE;
+Useless:
+  if (++C->Useless > 20) {
+    if ((C->Throttled++ % 250) == 0)
+      OsLog ("rmi4hid: tempete IRQ (%lu inutiles, st 0x%08lx f01 %02x %02x), frein 20 ms", C->Useless, S, St[0], St[1]);
+    Delay (20000);
+  }
   return TRUE;
 }
 
@@ -392,12 +422,51 @@ NTSTATUS EvtPrepareHardware (WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Tr
     if (NT_SUCCESS (S)) { WDF_IO_TARGET_OPEN_PARAMS_INIT_OPEN_BY_NAME (&Open, &Path, GENERIC_READ | GENERIC_WRITE); S = WdfIoTargetOpen (C->Spb, &Open); }
     if (!NT_SUCCESS (S)) { OsLog ("rmi4hid: ouverture SPB 0x%08lx", S); RegU (C, L"Step", 3); return S; }
   }
-  TouchPowerSequence ((PDEVICE_CONTEXT)C);
+  C->Opened = TRUE;
+  return STATUS_SUCCESS;
+}
+
+static EVT_WDF_DEVICE_D0_ENTRY TouchEntry;
+static NTSTATUS TouchEntry (WDFDEVICE Device, WDF_POWER_DEVICE_STATE Previous)
+{
+  PDEVICE_CONTEXT C = GetCtx (Device);
+  NTSTATUS S;
+  UNREFERENCED_PARAMETER (Previous);
+  C->Ready = FALSE;
+  C->F01Data = C->F12Data = C->F12Mask = C->F12Off = 0;
+  RtlZeroMemory (C->Fingers, sizeof (C->Fingers));
+  TouchPowerSequence (C);
   S = Rmi4Init (C);
   RegU (C, L"Step", NT_SUCCESS (S) ? 7 : 4); RegU (C, L"LastStatus", (ULONG)S);
   if (!NT_SUCCESS (S)) { OsLog ("rmi4hid: init RMI4 0x%08lx", S); return S; }
   C->Ready = TRUE;
   OsLog ("rmi4hid: pret (1600x2560, %u contacts)", MAX_CONTACTS);
+  return STATUS_SUCCESS;
+}
+
+static EVT_WDF_DEVICE_D0_EXIT TouchExit;
+static NTSTATUS TouchExit (WDFDEVICE Device, WDF_POWER_DEVICE_STATE Target)
+{
+  PDEVICE_CONTEXT C = GetCtx (Device);
+  UNREFERENCED_PARAMETER (Target);
+  C->Ready = FALSE; // IRQ disconnected. No synchronous I2C during shutdown.
+  OsLog ("rmi4hid: D0 exit IRQ %lu delivered %lu dropped %lu", C->Irqs, C->Delivered, C->Dropped);
+  return STATUS_SUCCESS;
+}
+
+static EVT_WDF_DEVICE_RELEASE_HARDWARE ReleaseTouch;
+static NTSTATUS ReleaseTouch (WDFDEVICE Device, WDFCMRESLIST Trans)
+{
+  PDEVICE_CONTEXT C = GetCtx (Device);
+  UNREFERENCED_PARAMETER (Trans);
+  // Interrupts disconnected by KMDF. Also handles partial Prepare failures.
+  if (C->Spb) {
+    if (C->Opened) WdfIoTargetClose (C->Spb);
+    WdfObjectDelete (C->Spb);
+    C->Spb = NULL;
+    C->Opened = FALSE;
+  }
+  if (C->Key) { WdfRegistryClose (C->Key); C->Key = NULL; }
   return STATUS_SUCCESS;
 }
 
@@ -408,6 +477,9 @@ NTSTATUS EvtDeviceAdd (WDFDRIVER Driver, PWDFDEVICE_INIT Init)
   UNREFERENCED_PARAMETER (Driver);
   WdfFdoInitSetFilter (Init);
   WDF_PNPPOWER_EVENT_CALLBACKS_INIT (&Pnp); Pnp.EvtDevicePrepareHardware = EvtPrepareHardware;
+  Pnp.EvtDeviceD0Entry = TouchEntry;
+  Pnp.EvtDeviceD0Exit = TouchExit;
+  Pnp.EvtDeviceReleaseHardware = ReleaseTouch;
   WdfDeviceInitSetPnpPowerEventCallbacks (Init, &Pnp);
   WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE (&A, DEVICE_CONTEXT);
   S = WdfDeviceCreate (&Init, &A, &Dev); if (!NT_SUCCESS (S)) return S;
@@ -417,7 +489,8 @@ NTSTATUS EvtDeviceAdd (WDFDRIVER Driver, PWDFDEVICE_INIT Init)
   S = WdfIoQueueCreate (Dev, &Q, WDF_NO_OBJECT_ATTRIBUTES, &Queue); if (!NT_SUCCESS (S)) return S;
   WDF_IO_QUEUE_CONFIG_INIT (&Q, WdfIoQueueDispatchManual);
   S = WdfIoQueueCreate (Dev, &Q, WDF_NO_OBJECT_ATTRIBUTES, &C->ReportQueue); if (!NT_SUCCESS (S)) return S;
-  S = WdfSpinLockCreate (WDF_NO_OBJECT_ATTRIBUTES, &C->Lock); if (!NT_SUCCESS (S)) return S;
+  WDF_OBJECT_ATTRIBUTES_INIT (&A); A.ParentObject = Dev;
+  S = WdfSpinLockCreate (&A, &C->Lock); if (!NT_SUCCESS (S)) return S;
   WDF_INTERRUPT_CONFIG_INIT (&Ic, EvtIsr, NULL); Ic.PassiveHandling = TRUE;
   return WdfInterruptCreate (Dev, &Ic, WDF_NO_OBJECT_ATTRIBUTES, &C->Interrupt);
 }
