@@ -1,0 +1,53 @@
+; Broadcom BCM4354 Wi-Fi SDIO probe driver (dw_mmc1, SM-T700), Windows RT 8.1.
+;
+;   dism /Image:<mount> /Add-Driver /Driver:bcmwifi.inf /ForceUnsigned
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/13/2026,1.0.0.0
+CatalogFile = bcmwifi.cat
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %Disk%
+
+[SourceDisksFiles]
+bcmwifi.sys = 1
+
+[Manufacturer]
+%Mfg% = Devices, NTARM
+
+[Devices.NTARM]
+%DeviceDesc% = Install, ACPI\EXYN5009
+
+[Install.NT]
+CopyFiles = Files
+
+[Files]
+bcmwifi.sys
+
+[Install.NT.Services]
+AddService = bcmwifi, 0x00000002, Service
+
+[Service]
+ServiceType   = 1               ; SERVICE_KERNEL_DRIVER
+StartType     = 3               ; SERVICE_DEMAND_START
+ErrorControl  = 1
+ServiceBinary = %12%\bcmwifi.sys
+
+[Install.NT.Wdf]
+KmdfService = bcmwifi, Wdf
+
+[Wdf]
+KmdfLibraryVersion = 1.13
+
+[Strings]
+Provider   = "Exynos5420"
+Mfg        = "Samsung"
+Disk       = "Exynos5420 drivers"
+DeviceDesc = "BCM4354 Wi-Fi SDIO J1 probe (samsungurface)"

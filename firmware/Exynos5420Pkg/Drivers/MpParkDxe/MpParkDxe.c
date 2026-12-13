@@ -58,7 +58,7 @@
 // v5A (13/12, arbitrage Claude+ChatGPT) : mono-GICC par defaut — retire la
 // variable SMP du premier demarrage NT. Les coeurs 1-3 restent parques dans
 // Park.S (corde VolUp+VolDown active), simplement non annonces au noyau.
-#define PUBLISH_PARKED_CPUS 0
+#define PUBLISH_PARKED_CPUS 1
 
 // Recovery chord, polled from the park loop (Park.S): VolUp + VolDown are
 // GPX0_2/GPX0_3, active low on GPX0DAT.  Unlike the halextmct chord this one

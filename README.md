@@ -1,6 +1,6 @@
 # samsungurface-rt — Windows RT 8.1 sur Samsung Galaxy Tab S 8.4 (SM-T700, Exynos 5420)
 
-**État au 13/12/2026 : Windows RT 8.1 (ARM32, build 9600) tourne avec le tactile, l'interface Metro et le processeur à 1,2 GHz** depuis une microSD, sur une Galaxy Tab S 8.4 Wi-Fi (SM-T700, « klimtwifi », Exynos 5420), grâce à un UEFI EDK2 maison.
+**État au 13/12/2026 (soir) : Windows RT 8.1 (ARM32, build 9600) tourne sur les 4 cœurs A15 à 1,2 GHz, avec le tactile, Metro et un début de Wi-Fi** depuis une microSD, sur une Galaxy Tab S 8.4 Wi-Fi (SM-T700, « klimtwifi », Exynos 5420), grâce à un UEFI EDK2 maison.
 
 C'est un projet de bricolage, pas un produit. Rien ici ne vient de Microsoft ni de Samsung : il faut vos propres médias Windows RT 8.1 (par exemple l'image de récupération d'une Surface RT).
 
@@ -17,10 +17,11 @@ C'est un projet de bricolage, pas un produit. Rien ici ne vient de Microsoft ni 
 | **Bouton Home** = touche Windows (`exynosbtn`) | ✅ |
 | Processeur **1,2 GHz** (au lieu de 800 MHz) | ✅ |
 | Arrêt complet | ✅ |
-| Redémarrage | ❌ bloque au reset final |
+| Redémarrage | 🚧 le reset a lieu (ResetReg ACPI, v6H) ; le démarrage rapide qui suit reste noir, il faut maintenir Power + Vol+ + Home |
 | Vol+/Vol− / Power | 🚧 envoyés à Windows, sans effet visible (pas de son) / action désactivée |
-| 4 cœurs | 🚧 cœurs démarrés par le firmware, Windows se fige sans timer par cœur (doc 54) |
-| GPU, Wi-Fi, son, batterie, capteurs, OTG | ❌ |
+| **4 cœurs A15** | ✅ firmware v6I + `halextvirt` rev4 (timer par cœur `0x231`) ; démarrage en ~20 s |
+| Wi-Fi BCM4354 (`bcmwifi`, écrit par Gemini) | 🚧 J1 : la puce répond en SDIO (ChipID 0x4354) ; CMD53/DMA et firmware à faire |
+| Luminosité (écran à fond), GPU, son, Bluetooth, batterie, capteurs, OTG | ❌ |
 
 ## Chaîne de démarrage
 
@@ -40,11 +41,12 @@ S-Boot → **notre UEFI** (partition RECOVERY ; DiagSeq seulement si Vol+ est ma
 
 | Dossier | Contenu |
 |---|---|
-| `firmware/` | Paquet EDK2 `Exynos5420Pkg` (fork de jmorrisson/edk2-chagalllte, BSD-2-Clause-Patent) avec nos modifications : DiagSeq, DiagTraceDxe, timer, ACPI, GOP… État **v6F** : v6 « release » (`tools/v6-release/`, doc 53) + `CpuFreqDxe` à 1,2 GHz. |
+| `firmware/` | Paquet EDK2 `Exynos5420Pkg` (fork de jmorrisson/edk2-chagalllte, BSD-2-Clause-Patent) avec nos modifications : DiagSeq, DiagTraceDxe, timer, ACPI, GOP… État **v6I** : v6 « release » (`tools/v6-release/`, doc 53) + `CpuFreqDxe` à 1,2 GHz + ResetReg ACPI (v6H) + 4 cœurs publiés avec les correctifs de garage (v6I). |
 | `drivers/` | Pilotes KMDF/Storport ARM32 pour Windows RT 8.1, dérivés de J0SH1X/exynos5_woa_drivers (domaine public), compilés avec clang + lld-link contre le WDK 10.0.19041. Les sources incluent déjà les correctifs de `patches/` (01, 02, 04, 05) ; `exynosbtn` est nouveau (boutons). |
 | `halext/` | Extension HAL `halextvirt` (timer virtuel ARM) et scripts Python d'analyse (BCD, ruches, journaux). En-têtes Microsoft non inclus : voir `halext/halextvirt/HEADERS.md`. |
 | `tools/` | `bcdprobe` (diagnostic du magasin BCD système, des variables UEFI et de l'identité des volumes), `devstat`, `sdread`, `cpuspeed` (ne se lance pas encore), préparation d'une microSD GPT, patch firmware v6. |
 | `winre-kit/` | Scripts des kits de diagnostic WinRE (v6 à v16) injectés dans `boot.wim` avec wimlib (`update-*.txt`). Le `boot.wim` lui-même n'est pas fourni. |
+| `docs/equipe/` | Travail à trois IA (Claude, Gemini, Codex) : règles de preuve et de sécurité, tableau des chantiers, journal, revues croisées, livrables de chacun. |
 | `docs/` | Notes de travail en français : handoff complet (doc 49), état au 12/12 (doc 51), dossier BCD (doc 50), journal de coordination Claude/Codex et tactile/boutons/OTG (docs 52), firmware v6 (doc 53), **état au 13/12 (doc 54)**. |
 
 ## Remerciements

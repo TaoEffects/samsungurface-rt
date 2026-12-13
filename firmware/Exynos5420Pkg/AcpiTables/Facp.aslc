@@ -52,9 +52,10 @@ EFI_ACPI_6_0_FIXED_ACPI_DESCRIPTION_TABLE Fadt = {
   0,                                        // IaPcBootArch (0 on ARM)
   EFI_ACPI_RESERVED_BYTE,                   // Reserved1
   EFI_ACPI_6_0_HW_REDUCED_ACPI |
-  EFI_ACPI_6_0_LOW_POWER_S0_IDLE_CAPABLE,   // Flags
-  NULL_GAS,                                 // ResetReg
-  0,                                        // ResetValue
+  EFI_ACPI_6_0_LOW_POWER_S0_IDLE_CAPABLE |
+  EFI_ACPI_6_0_RESET_REG_SUP,               // Flags (v6H : reset par registre)
+  { EFI_ACPI_6_0_SYSTEM_MEMORY, 32, 0, EFI_ACPI_6_0_DWORD, 0x10040400 }, // ResetReg = PMU SWRESET
+  1,                                        // ResetValue
   0,                                        // ArmBootArch: no PSCI on Exynos 5420 S-Boot
   EFI_ACPI_6_0_FIXED_ACPI_DESCRIPTION_TABLE_MINOR_REVISION, // MinorVersion = 0
   0,                                        // XFirmwareCtrl

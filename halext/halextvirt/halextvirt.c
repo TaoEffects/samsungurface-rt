@@ -89,12 +89,26 @@ typedef enum _VIRT_TIMER_TYPE {
 	VirtTimerInterrupts   // contexte[0] = 2
 } VIRT_TIMER_TYPE;
 
+// rev4 (13/12/2026, Claude d'apres R1 Codex + G4 Gemini) : timer d'interruption
+// declare TIMER_PER_PROCESSOR (0x1) SANS 0x10000. Le HAL appelle alors
+// Initialize sur chaque AP (phase 0xF, hal RVA CBC4/CBDA-CBF6) mais partage le
+// MEME contexte entre CPU (pas de duplication sans 0x10000, RVA 6F50). L'etat
+// mutable (mode, echeance, periode) est donc range dans une case par coeur,
+// indexee par MPIDR.Aff0. CNTV_CTL/CNTV_CVAL sont banques par coeur en materiel.
+#define VIRT_MAX_CPUS 4
+typedef struct _VIRT_CPU_STATE
+{
+	TIMER_MODE Mode;
+	ULONG Pad;
+	ULONGLONG LastCompareValue;
+	ULONGLONG PeriodicInterval;
+} VIRT_CPU_STATE;
+
 typedef struct _VIRT_INTERNAL_DATA
 {
 	VIRT_TIMER_TYPE Type;
-	TIMER_MODE Mode;
-	ULONGLONG LastCompareValue;
-	ULONGLONG PeriodicInterval;
+	ULONG Pad;
+	VIRT_CPU_STATE Cpu[VIRT_MAX_CPUS];
 } VIRT_INTERNAL_DATA, *PVIRT_INTERNAL_DATA;
 
 // Fixed 24 MHz — the ONLY frequency source in this extension. Never CNTFRQ.
@@ -120,14 +134,25 @@ typedef struct _VIRT_INTERNAL_DATA
 // 0x1 (0x8001af52) ; 0x1 n'est accepte que pour KnownType 10/11/12. On retire
 // les deux. Le selecteur du 2e role (0x8001c3b8 -> find(11, 0x200, 0, 0x50))
 // reste satisfait : KnownType 0xB, 0x200, et 0x10 dans le masque 0x50.
+// rev4 : 0x231 = 0x230 | TIMER_PER_PROCESSOR (0x1), toujours SANS 0x10000
+// (R1 Codex : 0x1 accepte pour KnownType 11 sans 0x10000, AE00-AE08/AF52 ;
+// 0x10000 seul declenche HalQueryMaximumProcessorCount, AE10-AE1C).
 #define VIRT_CAP_INTERRUPT_9600 \
 	(TIMER_PSEUDO_PERIODIC_CAPABLE | TIMER_ONE_SHOT_CAPABLE | \
-	 TIMER_GENERATES_LINE_BASED_INTERRUPTS)      // 0x230 (ex-0x10231)
+	 TIMER_GENERATES_LINE_BASED_INTERRUPTS | 0x1) // 0x231 (rev3 : 0x230)
 
 #define __mcr(coproc, opcode1, value, crn, crm, opcode2) \
 	_MoveToCoprocessor(value, coproc, opcode1, crn, crm, opcode2)
 
 #define __mrc _MoveFromCoprocessor
+
+// Index du coeur courant : MPIDR.Aff0 (0..3 dans la grappe A15 de demarrage,
+// cf. MpParkDxe : MPIDR = (MPIDR_BSP & 0xFF00) | coeur). Jamais de repli
+// silencieux : un index hors plage reste borne mais ne peut depasser le tableau.
+static ULONG VirtCpuIndex(void) {
+	ULONG Mpidr = __mrc(15, 0, 0, 0, 5);
+	return Mpidr & (VIRT_MAX_CPUS - 1);
+}
 
 static NTSTATUS VirtInitialize(PVIRT_INTERNAL_DATA TimerData) {
 	// CNTKCTL = 2 (PL1VCTEN — userspace-visible virtual counter), exactly
@@ -183,10 +208,11 @@ void VirtSetTimerCompareValue(ULONGLONG Value) {
 }
 
 NTSTATUS VirtArmTimer(PVIRT_INTERNAL_DATA TimerData, TIMER_MODE Mode, ULONGLONG TickCount) {
-	TimerData->PeriodicInterval = TickCount;
+	VIRT_CPU_STATE *C = &TimerData->Cpu[VirtCpuIndex()];
+	C->PeriodicInterval = TickCount;
 	ULONGLONG CompareValue = VirtQueryCounterImpl() + TickCount;
-	TimerData->LastCompareValue = CompareValue;
-	TimerData->Mode = Mode;
+	C->LastCompareValue = CompareValue;
+	C->Mode = Mode;
 	VirtSetTimerCompareValue(CompareValue);
 	// CNTV_CTL = ENABLE
 	__mcr(15, 0, 1, 14, 3, 1);
@@ -194,25 +220,26 @@ NTSTATUS VirtArmTimer(PVIRT_INTERNAL_DATA TimerData, TIMER_MODE Mode, ULONGLONG 
 }
 
 void VirtAcknowledgeInterrupt(PVIRT_INTERNAL_DATA TimerData) {
-	if (TimerData->Mode != TimerModePseudoPeriodic) return;
+	VIRT_CPU_STATE *C = &TimerData->Cpu[VirtCpuIndex()];
+	if (C->Mode != TimerModePseudoPeriodic) return;
 
 	ULONGLONG Counter = VirtQueryCounterImpl();
-	ULONGLONG PeriodicInterval = TimerData->PeriodicInterval;
-	ULONGLONG LastCompareValue = TimerData->LastCompareValue;
+	ULONGLONG PeriodicInterval = C->PeriodicInterval;
+	ULONGLONG LastCompareValue = C->LastCompareValue;
 	ULONGLONG CompareValue = 0;
 	if ( ((10 * PeriodicInterval) + LastCompareValue) >= Counter ) {
 		CompareValue = LastCompareValue + PeriodicInterval;
 	} else {
 		CompareValue = PeriodicInterval + Counter;
 	}
-	TimerData->LastCompareValue = CompareValue;
+	C->LastCompareValue = CompareValue;
 	VirtSetTimerCompareValue(CompareValue);
 }
 
 void VirtStop(PVIRT_INTERNAL_DATA TimerData) {
 	// CNTV_CTL = 0
 	__mcr(15, 0, 0, 14, 3, 1);
-	TimerData->Mode = TimerModeInvalid;
+	TimerData->Cpu[VirtCpuIndex()].Mode = TimerModeInvalid;
 }
 
 void VirtSetInterruptVector(PVIRT_INTERNAL_DATA TimerData, ULONG Vector) {
@@ -264,7 +291,7 @@ AddResourceGroup (
 	NewTimer.FunctionTable.Initialize = (PTIMER_INITIALIZE)VirtInitialize;
 	NewTimer.FunctionTable.QueryCounter = (PTIMER_QUERY_COUNTER)VirtQueryCounter;
 	NewTimer.InternalData = &Data;
-	NewTimer.InternalDataSize = sizeof(Data);      // 0x18
+	NewTimer.InternalDataSize = sizeof(Data);      // rev4 : 8 + 4 x 24 = 0x68
 	NewTimer.KnownType = 0xB;                      // same as the integrated driver
 	NewTimer.MaxDivisor = 1;
 	NewTimer.Identifier = 0;

@@ -59,7 +59,7 @@ ResetCold (
   VOID
   )
 {
-  ExynosSwReset (INFORM2_NO_LPM, REBOOT_MODE_NONE);
+  ExynosSwReset (INFORM2_NO_LPM, REBOOT_MODE_RECOVERY);  // v6H : revenir a l UEFI (RECOVERY) donc a Windows
 }
 
 VOID
@@ -68,7 +68,7 @@ ResetWarm (
   VOID
   )
 {
-  ExynosSwReset (INFORM2_NO_LPM, REBOOT_MODE_NONE);
+  ExynosSwReset (INFORM2_NO_LPM, REBOOT_MODE_RECOVERY);  // v6H : revenir a l UEFI (RECOVERY) donc a Windows
 }
 
 VOID
@@ -166,6 +166,11 @@ ExynosResetLibConstructor (
 
   Base     = (EFI_PHYSICAL_ADDRESS)FixedPcdGet32 (PcdPmuBaseAddress);
   mPmuBase = (UINTN)Base;
+
+  // v6H : tout reset logiciel (registre ACPI, corde Vol+/Vol-) repart en RECOVERY
+  // (= notre UEFI) au lieu d Android ; S-Boot lit INFORM2/INFORM3 au demarrage.
+  MmioWrite32 (mPmuBase + EXYNOS_PMU_INFORM2, INFORM2_NO_LPM);
+  MmioWrite32 (mPmuBase + EXYNOS_PMU_INFORM3, REBOOT_MODE_PREFIX | REBOOT_MODE_RECOVERY);
 
   Status = gDS->GetMemorySpaceDescriptor (Base, &Desc);
   if (EFI_ERROR (Status) || (Desc.GcdMemoryType == EfiGcdMemoryTypeNonExistent)) {

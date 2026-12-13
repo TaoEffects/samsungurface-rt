@@ -91,6 +91,9 @@ MpParkStart:
   mov     r0, #1
   str     r0, [r8, #GICC_CTLR]
 
+  mov     r0, #2                        // v6I (G4 Gemini) : CNTKCTL.PL0VCTEN, comme le BSP
+  mcr     p15, 0, r0, c14, c1, 0
+  isb
   mov     r0, #1
   str     r0, [r7, #FW_STATE]
   dsb
@@ -152,6 +155,11 @@ ParkDelay:
   b       Park
 
 Release:
+  ldr     r0, [r8, #GICC_IAR]           // v6I : vider le SGI de reveil avant de rendre le coeur
+  movw    r1, #0x3FF
+  and     r2, r0, r1
+  cmp     r2, r1
+  strne   r0, [r8, #GICC_EOIR]
   dmb
   ldr     r11, [r7, #MB_JUMP_ADDRESS]
   cmp     r11, #0
