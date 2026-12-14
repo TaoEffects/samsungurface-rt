@@ -1,0 +1,14 @@
+LIBRARY kernel32.dll
+EXPORTS
+CreateFileW
+ReadFile
+WriteFile
+CloseHandle
+CreateProcessW
+WaitForSingleObject
+TerminateProcess
+GetExitCodeProcess
+Sleep
+ExitProcess
+DeleteFileW
+SetFilePointer

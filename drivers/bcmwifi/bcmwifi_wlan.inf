@@ -1,0 +1,63 @@
+; Broadcom BCM4354 Wi-Fi NDIS 6.30 Native 802.11 ExtSTA miniport (SM-T700), Windows RT 8.1.
+; Active l'interface Wi-Fi native Windows 8.1 (nwifi.sys + wlansvc + barre laterale Reseaux).
+; Repli Ethernet J4b : poser NativeWifi=0 (REG_DWORD) et reinstaller via bcmwifi.inf.
+;
+;   pnputil -i -a bcmwifi_wlan.inf
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Net
+ClassGuid   = {4d36e972-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/13/2026,1.1.1.0
+CatalogFile = bcmwifi.cat
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %Disk%
+
+[SourceDisksFiles]
+bcmwifi.sys = 1
+
+[Manufacturer]
+%Mfg% = Devices, NTARM
+
+[Devices.NTARM]
+%DeviceDesc% = Install, ACPI\EXYN5009
+
+[Install.NTARM]
+Characteristics    = 0x84       ; NCF_PHYSICAL | NCF_HAS_UI
+BusType            = 15         ; PNPBus (ACPI)
+*IfType            = 71         ; IF_TYPE_IEEE80211
+*MediaType         = 16         ; NdisMediumNative802_11
+*PhysicalMediaType = 9          ; NdisPhysicalMediumNative802_11
+AddReg             = Install.Reg
+CopyFiles          = Files
+
+[Install.Reg]
+HKR, Ndi,            Service,    0, "bcmwifi"
+HKR, Ndi\Interfaces, UpperRange, 0, "ndis5"
+HKR, Ndi\Interfaces, LowerRange, 0, "wlan,ethernet"
+HKLM, SYSTEM\CurrentControlSet\Services\bcmwifi\Parameters, NativeWifi, 0x00010001, 1
+
+[Files]
+bcmwifi.sys
+
+[Install.NTARM.Services]
+AddService = bcmwifi, 0x00000002, Service
+
+[Service]
+DisplayName    = %DeviceDesc%
+ServiceType    = 1              ; SERVICE_KERNEL_DRIVER
+StartType      = 3              ; SERVICE_DEMAND_START
+ErrorControl   = 1
+ServiceBinary  = %12%\bcmwifi.sys
+LoadOrderGroup = NDIS
+
+[Strings]
+Provider   = "Exynos5420"
+Mfg        = "Samsung"
+Disk       = "Exynos5420 drivers"
+DeviceDesc = "Broadcom BCM4354 Native 802.11 Wi-Fi Adapter (samsungurface)"

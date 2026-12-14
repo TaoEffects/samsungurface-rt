@@ -1,0 +1,50 @@
+; Exynos 5420 Bluetooth UART0 + BCM4354 B1 probe (SM-T700).
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/14/2026,1.0.0.0
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %Disk%
+
+[SourceDisksFiles]
+exynosbt.sys = 1
+
+[Manufacturer]
+%Mfg% = Devices, NTARM
+
+[Devices.NTARM]
+%DeviceDesc% = Install, ACPI\EXYN5011
+%DeviceDesc% = Install, ROOT\EXYN5011
+
+[Install.NT]
+CopyFiles = Files
+
+[Files]
+exynosbt.sys
+
+[Install.NT.Services]
+AddService = exynosbt, 0x00000002, Service
+
+[Service]
+ServiceType   = 1               ; SERVICE_KERNEL_DRIVER
+StartType     = 3               ; SERVICE_DEMAND_START
+ErrorControl  = 1
+ServiceBinary = %12%\exynosbt.sys
+
+[Install.NT.Wdf]
+KmdfService = exynosbt, Wdf
+
+[Wdf]
+KmdfLibraryVersion = 1.13
+
+[Strings]
+Provider   = "Exynos5420"
+Mfg        = "Samsung"
+Disk       = "Exynos5420 drivers"
+DeviceDesc = "Exynos 5420 Bluetooth BCM4354 Probe (UART0)"

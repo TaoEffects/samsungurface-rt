@@ -428,6 +428,12 @@ STATIC EFI_GRAPHICS_OUTPUT_PROTOCOL  mSimpleFbGop = {
 **/
 EFI_STATUS
 EFIAPI
+PanelBrightnessProbeAndApply (
+  VOID
+  );
+
+EFI_STATUS
+EFIAPI
 SimpleFbDxeInitialize (
   IN EFI_HANDLE        ImageHandle,
   IN EFI_SYSTEM_TABLE  *SystemTable
@@ -535,6 +541,21 @@ SimpleFbDxeInitialize (
     FbBase,
     (UINT32)FbSize
     ));
+
+  /* v6L : etat reel de l affichage laisse par S-Boot (adresse balayee par FIMD1,
+     fenetre, mode) + mode de demarrage PMU, pour le diagnostic de l ecran noir. */
+  DEBUG ((DEBUG_INFO,
+    "BOOTDIAG: VIDCON0=0x%08x WINCON0=0x%08x SHADOW=0x%08x W0ADD0B0=0x%08x W0ADD0B1=0x%08x W0ADD1B0=0x%08x\n",
+    MmioRead32 (0x14400000U), MmioRead32 (0x14400020U), MmioRead32 (0x14400034U),
+    MmioRead32 (0x144000A0U), MmioRead32 (0x144000A4U), MmioRead32 (0x144000D0U)));
+  DEBUG ((DEBUG_INFO,
+    "BOOTDIAG: PMU RST_STAT=0x%08x INFORM2=0x%08x INFORM3=0x%08x INFORM0=0x%08x INFORM1=0x%08x\n",
+    MmioRead32 (0x10040404U), MmioRead32 (0x10040808U), MmioRead32 (0x1004080CU),
+    MmioRead32 (0x10040800U), MmioRead32 (0x10040804U)));
+
+  /* v6J (G3 Gemini, Phase A lecture seule) : etat DSIM1 + registres S6E3HA1
+     relus vers le LOG_RING. Aucun reglage de luminosite (Phase B a 0). */
+  PanelBrightnessProbeAndApply ();
 
   return EFI_SUCCESS;
 }

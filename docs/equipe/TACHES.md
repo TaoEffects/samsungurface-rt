@@ -17,3 +17,5 @@
 | C3 | **OTG / USB hôte** (dongle Ethernet ou Wi-Fi USB) : MAX77888 MUIC + VBUS, xHCI PNP0D10 | Claude | Gemini | à faire | `firmware/AcpiTables/Dsdt.asl`, pilote MUIC | C1 |
 | C4 | **Installation sur l'eMMC** (sans toucher bootloader/EFS/PIT/RECOVERY) | Claude | **Gemini (obligatoire, stockage)** | à faire | scripts + `drivers/exynosemmc` | sauvegarde complète |
 | C5 | Petits correctifs : `exynosbtn` (journal), `cpuspeed.exe` ne se lance pas, action Power | Claude | — | à faire | `drivers/exynosbtn`, `tools/cpuspeed` | — |
+| C6 | **Tactile : le 2e doigt part toujours en bas à droite** (tablette en portrait). Probablement l'analyse des enregistrements F12 pour les contacts au-delà du premier (pas, type d'objet ou bornage X/Y) | Claude | Gemini | à faire (non urgent, tao) | `drivers/rmi4hid` | — |
+| C7 | **Banc de test** : `bench.py` (status/shot/run/watch), `agent.exe`, canal de commandes dans exynosdwc3 (kit v22) | Claude | Gemini/Codex | test matériel | `drivers/exynosdwc3`, `tools/agent`, PS5 `usbtools/bench.py` | — |

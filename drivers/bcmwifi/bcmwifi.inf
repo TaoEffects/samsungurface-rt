@@ -1,11 +1,11 @@
-; Broadcom BCM4354 Wi-Fi SDIO probe driver (dw_mmc1, SM-T700), Windows RT 8.1.
+; Broadcom BCM4354 Wi-Fi NDIS 6.30 Ethernet-emulated miniport (SM-T700), Windows RT 8.1.
 ;
 ;   dism /Image:<mount> /Add-Driver /Driver:bcmwifi.inf /ForceUnsigned
 
 [Version]
 Signature   = "$WINDOWS NT$"
-Class       = System
-ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Class       = Net
+ClassGuid   = {4d36e972-e325-11ce-bfc1-08002be10318}
 Provider    = %Provider%
 DriverVer   = 12/13/2026,1.0.0.0
 CatalogFile = bcmwifi.cat
@@ -26,7 +26,18 @@ bcmwifi.sys = 1
 %DeviceDesc% = Install, ACPI\EXYN5009
 
 [Install.NT]
-CopyFiles = Files
+Characteristics    = 0x84       ; NCF_PHYSICAL | NCF_HAS_UI
+BusType            = 15         ; PNPBus (ACPI)
+*IfType            = 6          ; IF_TYPE_ETHERNET_CSMACD
+*MediaType         = 0          ; NdisMedium802_3
+*PhysicalMediaType = 14         ; NdisPhysicalMedium802_3
+AddReg             = Install.Reg
+CopyFiles          = Files
+
+[Install.Reg]
+HKR, Ndi,            Service,    0, "bcmwifi"
+HKR, Ndi\Interfaces, UpperRange, 0, "ndis5"
+HKR, Ndi\Interfaces, LowerRange, 0, "ethernet"
 
 [Files]
 bcmwifi.sys
@@ -35,19 +46,15 @@ bcmwifi.sys
 AddService = bcmwifi, 0x00000002, Service
 
 [Service]
+DisplayName   = %DeviceDesc%
 ServiceType   = 1               ; SERVICE_KERNEL_DRIVER
 StartType     = 3               ; SERVICE_DEMAND_START
 ErrorControl  = 1
 ServiceBinary = %12%\bcmwifi.sys
-
-[Install.NT.Wdf]
-KmdfService = bcmwifi, Wdf
-
-[Wdf]
-KmdfLibraryVersion = 1.13
+LoadOrderGroup = NDIS
 
 [Strings]
 Provider   = "Exynos5420"
 Mfg        = "Samsung"
 Disk       = "Exynos5420 drivers"
-DeviceDesc = "BCM4354 Wi-Fi SDIO J1 probe (samsungurface)"
+DeviceDesc = "Broadcom BCM4354 Wi-Fi NDIS 6.30 Adapter (samsungurface)"

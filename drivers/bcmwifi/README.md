@@ -1,36 +1,50 @@
-# bcmwifi — Pilote Wi-Fi BCM4354 (SDIO sur `dw_mmc1`, SM-T700)
+# bcmwifi — Broadcom BCM4354 (SM-T700) Miniport NDIS 6.30 (J4b Ethernet / J5a Native 802.11)
 
-## Jalon actuel : J1 (alimentation + énumération SDIO + lecture ChipID `0x4354`)
+Pilote miniport NDIS 6.30 unique supportant deux modes sélectionnés par registre (`NativeWifi` dans `HKLM\SYSTEM\CurrentControlSet\Services\bcmwifi\Parameters`) pour le module Broadcom **BCM4354** (`ACPI\EXYN5009`, Windows RT 8.1 ARM32) :
 
-Le pilote se lie au nœud ACPI `WLAN` (`ACPI\EXYN5009`, `0x12210000`, `GSI 108`).
-Aucun binaire firmware ou NVRAM Broadcom/Samsung n'est inclus dans ce dossier.
+- **`NativeWifi = 0` (défaut, `bcmwifi.inf`)** : mode Ethernet émulé `NdisMedium802_3` + supplicant WPA2-PSK hôte (`bcmwifi_wpa2.c`) + `Ssid`/`Psk` dans le registre (**repli sûr J4b**).
+- **`NativeWifi = 1` (`bcmwifi_wlan.inf`)** : mode **Native 802.11 ExtSTA** (`NdisMediumNative802_11`, `*IfType=71`, `UpperRange="ndis5"`, `LowerRange="wlan,ethernet"`) pour `nwifi.sys` / `wlansvc` / barre latérale Réseaux Windows 8.1 (jalon **J5a** : scan + liste BSS `netsh wlan show networks`).
 
-## Compilation (sur Mac / Linux avec clang + lld-link + WDK 10.0.19041)
+## Compilation ARM32 (`WDM=1`, NDIS 6.30)
 
 ```sh
 cd drivers
-./build-driver.sh bcmwifi bcmwifi/bcmwifi.c bcmwifi/dwmmc_sdio.c
+WDM=1 ./build-driver.sh bcmwifi \
+  bcmwifi/bcmwifi.c bcmwifi/bcmwifi_dot11.c bcmwifi/bcmwifi_hw.c bcmwifi/bcmwifi_wpa2.c bcmwifi/dwmmc_sdio.c \
+  -- "$HOME/s2/winsdk/wdk10/Lib/10.0.19041.0/km/arm/ndis.lib"
 ```
 
-## Point de sécurité PMIC avant le premier test
+Produit `drivers/bcmwifi/build/bcmwifi.sys` (`Class=Net`, sans KMDF/WDF). Supprimer `drivers/bcmwifi/build/` avant tout commit.
 
-`bcmwifi.c` lit `S2MPS11_REG_ID (0x00)`, `S2MPS11_REG_RTC_CTRL (0x0C)` et `S2MPS11_REG_LDO2_CTRL (0x3E)` via HSI2C3 (`0x12CD0000`, adresse `0x66`). Si `BCMWIFI_ENABLE_PMIC_32K=1`, il met à 1 le bit `2` (`0x04`, `32KhzBT`) de `0x0C`. Pour un premier essai en lecture seule sans écriture PMIC, passer `BCMWIFI_ENABLE_PMIC_32K` à `0` dans `bcmwifi.c`.
+## Blobs firmware et NVRAM
 
-## Journaux USB attendus (`usblog` / `usbdbg.py oslog`)
+À copier dans `C:\Windows\System32\drivers\bcmwifi\` :
+- `brcmfmac4354-sdio.bin` (4354 A1, ex. 7.35.349.28)
+- `nvram_net.txt` (`klimt`)
 
-Succès J1 :
+## Identifiants Wi-Fi & MAC optionnelle (registre Windows, jamais en dur)
+
+Poser `Ssid`, `Psk` (mode J4b uniquement, `NativeWifi=0`) et optionnellement `MacAddress` (`AA:BB:CC:DD:EE:FF`, `AA-BB-CC-DD-EE-FF` ou `AABBCCDDEEFF`) dans `HKLM\SYSTEM\CurrentControlSet\Services\bcmwifi\Parameters` :
+
+```cmd
+reg add HKLM\SYSTEM\CurrentControlSet\Services\bcmwifi\Parameters /v Ssid /t REG_SZ /d "<SSID>" /f
+reg add HKLM\SYSTEM\CurrentControlSet\Services\bcmwifi\Parameters /v Psk  /t REG_SZ /d "<PSK>"  /f
+reg add HKLM\SYSTEM\CurrentControlSet\Services\bcmwifi\Parameters /v MacAddress /t REG_SZ /d "AA:BB:CC:DD:EE:FF" /f
 ```
-bcmwifi: DriverEntry (J1 probe)
-bcmwifi: PrepareHardware OK (dw_mmc1=0x12210000 len=0x1000 res=2)
-bcmwifi: PMIC ID=0x.. RTC_CTRL=0x..->0x.. LDO2=0x..
-bcmwifi: GPY7(7) reset OK, sclk_mmc1=166500000 Hz
-bcmwifi: CMD5 OCR=0x........ funcs=2
-bcmwifi: CMD3 RCA=0x.... CMD7 OK
-bcmwifi: CCCR rev=0x.. sd=0x.. caps=0x.. CIS VID=0x02d0 PID=0x4354 (st=0x00000000)
-bcmwifi: F1 enabled, ALP ready (CSR=0x..)
-bcmwifi: J1 PASS ChipID=0x4354 rev=.. cc=0x........ (CMD53=0x........)
-```
 
-Les mêmes résultats sont aussi enregistrés sous :
-`HKLM\SYSTEM\CurrentControlSet\Enum\ACPI\EXYN5009\0\Device Parameters`
-(`Step`, `LastStatus`, `PmicId`, `RtcCtrlPre`, `RtcCtrlPost`, `Ldo2Ctrl`, `Rca`, `CisVid`, `CisPid`, `ChipIdReg`, `ChipId`, `Cmd53ChipIdReg`).
+### Bascule J5a (Wi-Fi natif) / repli J4b (Ethernet)
+
+- **Activer J5a :** installer `bcmwifi_wlan.inf` (`pnputil -i -a bcmwifi_wlan.inf`, ou vérifier `NativeWifi=1` + réinstaller le pilote Net sur `bcmwifi_wlan.inf` pour re-binder `nwifi.sys`) ; puis tester `netsh wlan show interfaces` et `netsh wlan show networks mode=bssid`.
+- **Repli J4b :** `reg add HKLM\SYSTEM\CurrentControlSet\Services\bcmwifi\Parameters /v NativeWifi /t REG_DWORD /d 0 /f` et réinstaller via `bcmwifi.inf`.
+
+## Logs attendus (`usbdbg.py oslog`)
+
+- `bcmwifi: DriverEntry (J4 NDIS 6.30)`
+- `bcmwifi: J4 HW ready (WLC=2 ... MAC=...)`
+- `bcmwifi: NDIS 6.30 MiniportInitializeEx OK`
+- `bcmwifi: config Parameters chargee ssid="..." psk_len=...`
+- `bcmwifi: WPA2 PMK ready (cached=0)`
+- `bcmwifi: J4 assoc ssid="..." mode=WPA2-PSK(AES) (psk_len=...)`
+- `bcmwifi: EAPOL RX len=...` / `bcmwifi: WPA2 EAPOL TX len=...` / `bcmwifi: key install idx=0 algo=4 len=16 ...`
+- `bcmwifi: J4 PASS link up ssid="..." bssid=... rate=... Mbps`
+- Puis `ipconfig` / `ping 8.8.8.8`.

@@ -1,0 +1,53 @@
+; Pilote batterie lecture seule MAX17050 (SM-T700, ACPI\EXYN5008), Windows RT 8.1.
+;
+;   dism /Image:<mount> /Add-Driver /Driver:exybatt.inf /ForceUnsigned
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Battery
+ClassGuid   = {72631e54-78a4-11d0-bcf7-00aa00b7b32a}
+Provider    = %Provider%
+DriverVer   = 12/13/2026,1.0.0.0
+CatalogFile = exybatt.cat
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %Disk%
+
+[SourceDisksFiles]
+exybatt.sys = 1
+
+[Manufacturer]
+%Mfg% = Devices, NTARM
+
+[Devices.NTARM]
+%DeviceDesc% = Install, ACPI\EXYN5008
+
+[Install.NT]
+CopyFiles = Files
+
+[Files]
+exybatt.sys
+
+[Install.NT.Services]
+AddService = exybatt, 0x00000002, Service
+
+[Service]
+ServiceType   = 1               ; SERVICE_KERNEL_DRIVER
+StartType     = 3               ; SERVICE_DEMAND_START
+ErrorControl  = 1
+ServiceBinary = %12%\exybatt.sys
+
+[Install.NT.Wdf]
+KmdfService = exybatt, Wdf
+
+[Wdf]
+KmdfLibraryVersion = 1.13
+
+[Strings]
+Provider   = "Exynos5420"
+Mfg        = "Samsung"
+Disk       = "Exynos5420 drivers"
+DeviceDesc = "MAX17050 Fuel Gauge (samsungurface)"

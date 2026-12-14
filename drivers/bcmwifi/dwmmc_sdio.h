@@ -12,6 +12,11 @@
 
 #include <ntddk.h>
 
+#define DW_SDIO_MAX_DMA_BYTES   65536u
+#define DW_SDIO_DESC_BUF_BYTES  4096u
+#define DW_SDIO_MAX_DESCS       (DW_SDIO_MAX_DMA_BYTES / DW_SDIO_DESC_BUF_BYTES)
+#define DW_SDIO_MAX_PIO_BYTES   32768u
+
 typedef struct {
   ULONG  Des0;
   ULONG  Des1;
@@ -20,14 +25,17 @@ typedef struct {
 } DW_IDMAC_DESC;
 
 typedef struct _DW_SDIO_HOST {
-  PUCHAR          Base;
-  ULONG           SourceClockHz;
-  DW_IDMAC_DESC   *DmaDesc;
-  PUCHAR          DmaBuf;
-  ULONG           DmaDescPhys;
-  ULONG           DmaBufPhys;
-  ULONG           LastRintSts;
-  ULONG           LastIdSts;
+  PUCHAR                   Base;
+  ULONG                    SourceClockHz;
+  volatile DW_IDMAC_DESC   *DmaDesc;
+  volatile UCHAR           *DmaBuf;
+  ULONG                    DmaDescPhys;
+  ULONG                    DmaBufPhys;
+  ULONG                    LastRintSts;
+  ULONG                    LastIdSts;
+  ULONG                    LastDes0;
+  ULONG                    LastStatus;
+  ULONG                    LastResp0;
 } DW_SDIO_HOST, *PDW_SDIO_HOST;
 
 NTSTATUS
@@ -40,6 +48,13 @@ DwSdioInit (
 VOID
 DwSdioCleanup (
   IN OUT PDW_SDIO_HOST  Host
+  );
+
+VOID
+DwSdioGetHwInfo (
+  IN  PDW_SDIO_HOST  Host,
+  OUT PULONG         VerId OPTIONAL,
+  OUT PULONG         Hcon OPTIONAL
   );
 
 NTSTATUS
@@ -76,11 +91,72 @@ DwSdioCmd52 (
   );
 
 NTSTATUS
+DwSdioCmd53PioEx (
+  IN     PDW_SDIO_HOST  Host,
+  IN     BOOLEAN        Write,
+  IN     UCHAR          Func,
+  IN     BOOLEAN        BlockMode,
+  IN     BOOLEAN        IncAddr,
+  IN     ULONG          Addr,
+  IN OUT PVOID          Buf,
+  IN     ULONG          Len,
+  IN     ULONG          BlockSize
+  );
+
+NTSTATUS
+DwSdioCmd53Pio (
+  IN     PDW_SDIO_HOST  Host,
+  IN     BOOLEAN        Write,
+  IN     UCHAR          Func,
+  IN     BOOLEAN        IncAddr,
+  IN     ULONG          Addr,
+  IN OUT PVOID          Buf,
+  IN     ULONG          Len
+  );
+
+NTSTATUS
+DwSdioCmd53Dma (
+  IN     PDW_SDIO_HOST  Host,
+  IN     BOOLEAN        Write,
+  IN     UCHAR          Func,
+  IN     BOOLEAN        BlockMode,
+  IN     BOOLEAN        IncAddr,
+  IN     ULONG          Addr,
+  IN OUT PVOID          Buf,
+  IN     ULONG          Len,
+  IN     ULONG          BlockSize
+  );
+
+NTSTATUS
 DwSdioCmd53Read4 (
   IN  PDW_SDIO_HOST  Host,
   IN  UCHAR          Func,
   IN  ULONG          Addr,
   OUT PULONG         Value
+  );
+
+NTSTATUS
+DwSdioCmd53Write4 (
+  IN  PDW_SDIO_HOST  Host,
+  IN  UCHAR          Func,
+  IN  ULONG          Addr,
+  IN  ULONG          Value
+  );
+
+NTSTATUS
+DwSdioCmd53DmaRead4 (
+  IN  PDW_SDIO_HOST  Host,
+  IN  UCHAR          Func,
+  IN  ULONG          Addr,
+  OUT PULONG         Value
+  );
+
+NTSTATUS
+DwSdioCmd53DmaWrite4 (
+  IN  PDW_SDIO_HOST  Host,
+  IN  UCHAR          Func,
+  IN  ULONG          Addr,
+  IN  ULONG          Value
   );
 
 #endif // __DWMMC_SDIO_H__

@@ -414,16 +414,28 @@ PanelBrightnessProbeAndApply (
     if (!EFI_ERROR (DsimDcsRead (0x55, Buf, 2, &Actual))) { DumpHexBytes ("ACL(55)", Buf, Actual); }
 
 #if PANEL_APPLY_DIMMING_40PCT
-    // Phase B: Fill S6E3HA1_AID_40PCT[] from Samsung klimtwifi s6e3ha1_param.h
-    // and sign in docs/equipe/REVUES.md before setting PANEL_APPLY_DIMMING_40PCT = 1.
-    //
-    // STATIC CONST UINT8 Aid40Pct[]   = { 0xB2, ... };
-    // STATIC CONST UINT8 UpdateHigh[] = { 0xF7, 0x03 };
-    // STATIC CONST UINT8 UpdateLow[]  = { 0xF7, 0x00 };
-    // DsimDcsWrite (Aid40Pct, sizeof (Aid40Pct));
-    // DsimDcsWrite (UpdateHigh, sizeof (UpdateHigh));
-    // MicroSecondDelay (1);
-    // DsimDcsWrite (UpdateLow, sizeof (UpdateLow));
+    // Phase B1: 60% AOR OFF (~40% brightness on 2560-line S6E3HA1), keeping S-Boot
+    // ELVSS (0xB6 = 9C 0F ...) and Gamma (0xCA) untouched.
+    // MUST remain disabled (0) until reviewed & signed in docs/equipe/REVUES.md.
+    {
+      STATIC CONST UINT8  Aid40Pct[]   = { 0xB2, 0x06, 0x00, 0x06, 0x00 };
+      STATIC CONST UINT8  UpdateHigh[] = { 0xF7, 0x03 };
+      STATIC CONST UINT8  UpdateLow[]  = { 0xF7, 0x00 };
+
+      Status = DsimDcsWrite (Aid40Pct, sizeof (Aid40Pct));
+      if (!EFI_ERROR (Status)) {
+        Status = DsimDcsWrite (UpdateHigh, sizeof (UpdateHigh));
+        MicroSecondDelay (1);
+        if (!EFI_ERROR (Status)) {
+          Status = DsimDcsWrite (UpdateLow, sizeof (UpdateLow));
+        }
+      }
+      if (!EFI_ERROR (DsimDcsRead (0xB2, Buf, 8, &Actual))) {
+        DumpHexBytes ("AID-POST(B2)", Buf, Actual);
+      } else {
+        DEBUG ((DEBUG_ERROR, "DSIM1: AID-POST(B2) read failed\n"));
+      }
+    }
 #endif
 
     (VOID)DsimDcsWrite (TestKeyOff, sizeof (TestKeyOff));

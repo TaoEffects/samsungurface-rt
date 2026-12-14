@@ -1,0 +1,34 @@
+## @file
+#  SM-T700: capture the S2MPS11 calendar in DXE, use the MCT at runtime.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x0001001A
+  BASE_NAME      = S2mps11RealTimeClockLib
+  FILE_GUID      = 42f79572-5613-49bc-8cb1-c5c4862d0511
+  MODULE_TYPE    = DXE_RUNTIME_DRIVER
+  VERSION_STRING = 1.0
+  LIBRARY_CLASS  = RealTimeClockLib|DXE_RUNTIME_DRIVER
+
+[Sources]
+  S2mps11RealTimeClockLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  Exynos5420Pkg/Exynos5420Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  IoLib
+  PrintLib
+  TimeBaseLib
+  TimerLib
+  UefiBootServicesTableLib
+  UefiRuntimeLib
+
+[Guids]
+  gEfiRtPropertiesTableGuid

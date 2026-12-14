@@ -174,7 +174,31 @@ ArmPlatformInitialize (
   )
 {
   if (ArmPlatformIsPrimaryCore (MpId)) {
+    // v6L (R2 Codex) : mode de demarrage tel que laisse par S-Boot, AVANT toute
+    // ecriture de notre part (INFORM3 est reecrit juste en dessous).
+    UINT32  EarlyRst = MmioRead32 (0x10040404U);
+    UINT32  EarlyInf2 = MmioRead32 (0x10040808U);
+    UINT32  EarlyInf3 = MmioRead32 (0x1004080CU);
+    UINT32  EarlyGpx0 = MmioRead32 (0x13400C04U);
+    //
+    // v6L : conserve les 128 premiers Kio du log du demarrage PRECEDENT dans les
+    // 128 derniers Kio de l anneau (0x40FE0000) avant de le remettre a zero, pour
+    // diagnostiquer un demarrage rate (ecran noir) depuis le demarrage suivant.
+    //
+    {
+      volatile UINT32  *Src = (volatile UINT32 *)(UINTN)LOG_RING_BASE;
+      volatile UINT32  *Dst = (volatile UINT32 *)(UINTN)(LOG_RING_BASE + LOG_RING_SIZE - 0x20000U);
+      UINTN            I;
+      if (LOG_RING->Magic == LOG_RING_MAGIC) {
+        for (I = 0; I < 0x20000U / 4U; I++) {
+          Dst[I] = Src[I];
+        }
+        Dst[0] = 0x56455250U;  // PREV
+      }
+    }
     LogRingReset ();
+    DEBUG ((DEBUG_INFO, "BOOTDIAG early: RST_STAT=0x%08x INFORM2=0x%08x INFORM3=0x%08x GPX0DAT=0x%08x\n",
+            EarlyRst, EarlyInf2, EarlyInf3, EarlyGpx0));
     Exynos5420DisableWatchdog ();
     Exynos5420EnsureMctGlobalCounterRunning ();
     Exynos5420EnableFimdHwTrigger ();

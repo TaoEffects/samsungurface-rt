@@ -1711,7 +1711,12 @@ DiagSeqMain (
        test tant que les donnees du precedent ne sont pas sauvegardees.
        Pas de watchdog arme tant que le lancement est bloque (la RAM et
        son snapshot ne doivent pas etre detruits). */
+    /* v6N (tao 13/12) : plus jamais de blocage ici, on lance Windows meme si
+       l export du journal a echoue. */
     if (!ExportOk) {
+      Print (L"  (export du journal precedent echoue : on lance quand meme)\n");
+    }
+    if (FALSE) {
       Print (L"  *** LAUNCH BLOQUE : snapshot precedent NON sauvegarde ***\n");
       Print (L"  *** le snapshot RESTE EN RAM — aucun Windows ne sera lance ***\n");
       for (;;) {
@@ -1735,7 +1740,9 @@ DiagSeqMain (
        resets SoC (journal DRAM) ; seul un arret complet (DRAM perdue)
        re-autorise un test. Objectif : apres le test, l'ecran du STEP 14
        reste affichable tranquillement, sans boucle de relance. */
-    if ((Hj->HdrMagic == DJ_HDR_MAGIC) && (Hj->LaunchBootSeq != 0u) &&
+    /* v6N (tao 13/12) : garde anti-relance desactivee (bloquait apres chaque
+       Restart a l etape 17). */
+    if (FALSE && (Hj->HdrMagic == DJ_HDR_MAGIC) && (Hj->LaunchBootSeq != 0u) &&
         (Hj->LaunchBootSeq < Hj->BootSeq))
     {
       Print (L"  LAUNCH DEJA EFFECTUE (boot %d) — pas de relance auto\n", Hj->LaunchBootSeq);

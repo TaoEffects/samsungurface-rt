@@ -15,6 +15,7 @@
 
 [Sources.common]
   SimpleFbDxe.c
+  DsimProbe.c
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -31,6 +32,7 @@
   IoLib
   MemoryAllocationLib
   PcdLib
+  TimerLib
   UefiBootServicesTableLib
   UefiDriverEntryPoint
   UefiLib

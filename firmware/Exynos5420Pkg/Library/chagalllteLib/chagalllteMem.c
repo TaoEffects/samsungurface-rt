@@ -84,7 +84,7 @@
 #define EXYNOS5420_GPIO_B_SIZE              0x00010000  // GPIO_B (0x140100A0: GPB2 HSI2C3 SDA/SCL for S2MPS11 PMIC)
 
 #define EXYNOS5420_FIMD1_BASE               0x14400000
-#define EXYNOS5420_FIMD1_SIZE               0x00100000  // exynos5-fb.1 (0x14400000 - 0x1443FFFF)
+#define EXYNOS5420_FIMD1_SIZE               0x00200000  // v6J : FIMD1 (0x14400000) + DSIM1 (0x14500000), device
 
 /**
   Split [Base, Base + Size) out of the SYSTEM_MEMORY resource HOB list and

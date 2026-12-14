@@ -23,7 +23,10 @@ ReleaseSelectMode (VOID)
   BOOLEAN        Diagnostic;
 
   // GPX0DAT, GPX0_2 active low. No timer, no key queue, no wait.
-  Diagnostic = (MmioRead32 (0x13400C04U) & BIT2) == 0;
+  // v6M (demande tao 13/12) : on garde UNIQUEMENT le chemin qui marche (celui
+  // de Vol+ = DiagSeq), sans avoir a appuyer. Le chemin direct est abandonne.
+  Diagnostic = TRUE;
+  (VOID)MmioRead32 (0x13400C04U);
   Status = gBS->LocateProtocol (&Guid, NULL, (VOID **)&Trace);
   if (!EFI_ERROR (Status)) {
     Status = Trace->Start (Diagnostic);
